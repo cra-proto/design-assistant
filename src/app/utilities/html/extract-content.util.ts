@@ -331,7 +331,7 @@ export function getLinkData(doc: Document, baseUrl?: string): LinkData[] | null 
     .map((a): LinkData | null => {
       try {
         const text = getLinkText(a);
-        const href = a.getAttribute('href') ?? '';
+        const href = (a.getAttribute('href') ?? '').replace(/%23/gi, '#').replace(/%3F/gi, '?');
         const url = new URL(href, baseUrl);
         const anchor = url.hash;
         const query = url.search;
