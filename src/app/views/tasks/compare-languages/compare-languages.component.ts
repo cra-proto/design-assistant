@@ -18,6 +18,7 @@ import { CompareAiLangComponent } from './compare-ai/compare-ai.component';
 import { CompareDataComponent } from './compare-data/compare-data.component';
 import { CompareHiddenComponent } from './compare-hidden/compare-hidden.component';
 import { CompareHtmlComponent } from './compare-html/compare-html.component';
+import { CompareLinksComponent } from './compare-links/compare-links.component';
 import { CompareNumbersComponent } from './compare-numbers/compare-numbers.component';
 import { CompareWebComponent } from './compare-web/compare-web.component';
 
@@ -27,12 +28,18 @@ import { ProjectStateService } from '../../../services/project-state.service';
 import { StyleCardService } from '../../../services/style-card.service';
 import { CompareService } from '../compare-versions/compare-versions.service';
 import { ReviewLanguagesService } from './compare-languages.service';
+import { alignNumbers, extractNumbers, NumberRow } from './compare-numbers/compare-numbers.service';
+
+import { generateUrl } from '../../../utilities/html/link.util';
 
 import { AidaLinks } from '../../../common/aidaLinks.config';
+
 import { DataVersion, TreeNodeData } from '../../../common/data.model';
+
+import { environment } from '../../../../environments/environment';
 import { compareHidden, HiddenRow } from './compare-hidden/compare-hidden';
 import { compareHTML, CountRow } from './compare-html/compare-html';
-import { alignNumbers, extractNumbers, NumberRow } from './compare-numbers/compare-numbers';
+import { CompareLinksService, LinkRow } from './compare-links/compare-links';
 
 export interface DataMismatch {
   label: string;
@@ -50,6 +57,7 @@ interface SummaryRow {
   state: SummaryState;
   count: number;
   detail?: string;
+  hideInProd?: boolean;
 }
 
 @Component({
@@ -67,6 +75,7 @@ interface SummaryRow {
     CompareDataComponent,
     CompareHiddenComponent,
     CompareHtmlComponent,
+    CompareLinksComponent,
     CompareNumbersComponent,
     CompareSelectComponent,
     CompareWebComponent,
@@ -83,10 +92,13 @@ export class CompareLanguagesComponent {
   private readonly htmlNormalizationService = inject(HtmlNormalizationService);
   protected readonly styleCardService = inject(StyleCardService);
   protected readonly reviewLanguagesService = inject(ReviewLanguagesService);
+  private readonly compareLinksService = inject(CompareLinksService);
 
   public readonly summaryMode = input<boolean>(false);
   protected readonly activeTab = signal<string | number>('0');
   protected readonly openDialog = signal<SummaryRow | null>(null);
+
+  protected readonly isProd = environment.production;
 
   AidaLinks = AidaLinks;
 
@@ -104,6 +116,9 @@ export class CompareLanguagesComponent {
 
   /** Signal for numbers comparison: an extract of all numbers with context */
   protected readonly numberRows = signal<NumberRow[]>([]);
+
+  /** Signal for links comparison: an extract of all links and link text */
+  protected readonly linkRows = signal<LinkRow[]>([]);
 
   /** Signals for AI summary: cleaned up HTML strings*/
   protected readonly aiEnglish = signal<string>('');
@@ -128,6 +143,8 @@ export class CompareLanguagesComponent {
 
     this.numberRows.set([]);
 
+    this.linkRows.set([]);
+
     this.aiEnglish.set('');
     this.aiFrench.set('');
 
@@ -142,13 +159,16 @@ export class CompareLanguagesComponent {
     return { base: (this.selectedBase() ?? []).length, proto: (this.selectedProto() ?? []).length, live: (this.selectedLive() ?? []).length };
   });
   protected readonly htmlProblems = computed(() => {
-    return this.htmlRows().filter((r) => r.en !== r.fr).length;
+    return this.htmlRows().filter((row) => row.en !== row.fr).length;
   });
   protected readonly hiddenProblems = computed(() => {
-    return this.hiddenRows().filter((r) => r.status !== 'ok').length;
+    return this.hiddenRows().filter((row) => row.status !== 'ok').length;
   });
   protected readonly numberProblems = computed(() => {
-    return this.numberRows().filter((r) => !r.match).length;
+    return this.numberRows().filter((row) => !row.match).length;
+  });
+  protected readonly linkProblems = computed(() => {
+    return this.linkRows().filter((row) => row.status !== 'match' && row.status !== 'unknown').length;
   });
   protected readonly aiProblems = computed(() => {
     const page = this.compareService.selectedPage();
@@ -174,8 +194,8 @@ export class CompareLanguagesComponent {
         }
 
         const { owner, repo } = this.projectState.getProject().github;
-        const urlEN = this.fetchService.generateUrl(bothPaths.en, version, owner, repo);
-        const urlFR = this.fetchService.generateUrl(bothPaths.fr, version, owner, repo);
+        const urlEN = generateUrl(bothPaths.en, version, owner, repo);
+        const urlFR = generateUrl(bothPaths.fr, version, owner, repo);
         let stale = false;
         onCleanup(() => (stale = true));
         this.setHTML(urlEN, urlFR, () => stale);
@@ -244,9 +264,13 @@ export class CompareLanguagesComponent {
       this.htmlNormalizationService.updateRelativeURLs(htmlEN, 'https://www.canada.ca');
       this.htmlNormalizationService.updateRelativeURLs(htmlFR, 'https://www.canada.ca');
 
+      this.htmlNormalizationService.updateFontAwesome(htmlEN);
+      this.htmlNormalizationService.updateFontAwesome(htmlFR);
+
       const htmlComparison = compareHTML(htmlEN, htmlFR);
       const hiddenComparison = compareHidden(htmlEN, htmlFR);
       const numberComparison = alignNumbers(extractNumbers(htmlEN, 'en'), extractNumbers(htmlFR, 'fr'));
+      const linkComparison = await this.compareLinksService.getLinkRows(htmlEN, htmlFR);
 
       const srcEN = this.toSrcdoc(htmlEN);
       const srcFR = this.toSrcdoc(htmlFR);
@@ -255,6 +279,7 @@ export class CompareLanguagesComponent {
       this.htmlRows.set(htmlComparison);
       this.hiddenRows.set(hiddenComparison);
       this.numberRows.set(numberComparison);
+      this.linkRows.set(linkComparison);
       this.aiEnglish.set(this.toPromptHtml(htmlEN));
       this.aiFrench.set(this.toPromptHtml(htmlFR));
       this.iframeEnglish.set(srcEN);
@@ -290,6 +315,7 @@ export class CompareLanguagesComponent {
   private readonly html = viewChild.required<TemplateRef<unknown>>('html');
   private readonly hidden = viewChild.required<TemplateRef<unknown>>('hidden');
   private readonly numbers = viewChild.required<TemplateRef<unknown>>('numbers');
+  private readonly links = viewChild.required<TemplateRef<unknown>>('links');
   private readonly ai = viewChild.required<TemplateRef<unknown>>('ai');
 
   /** Gets a summary of all problems */
@@ -298,6 +324,7 @@ export class CompareLanguagesComponent {
     const htmlCount = this.htmlProblems();
     const hiddenCount = this.hiddenProblems();
     const numberCount = this.numberProblems();
+    const linkCount = this.linkProblems();
     const ai = this.aiProblems();
 
     //state options: ok, problem, loading (data refresh or AI running), error (AI only), notRun (AI only)
@@ -324,7 +351,8 @@ export class CompareLanguagesComponent {
       { tab: '1', template: this.html(), icon: 'code', label: 'languages.htmlStructure.tab', state: countState(htmlCount), count: htmlCount },
       { tab: '2', template: this.hidden(), icon: 'visibility_off', label: 'languages.hidden.tab', state: countState(hiddenCount), count: hiddenCount },
       { tab: '3', template: this.numbers(), icon: 'numbers', label: 'languages.numbers.tab', state: countState(numberCount), count: numberCount },
-      { tab: '4', template: this.ai(), icon: 'auto_awesome', label: 'languages.aiSummary.tab', state: aiState, count: ai.result },
+      { tab: '4', template: this.links(), icon: 'link', label: 'languages.links.tab', state: countState(linkCount), count: linkCount, hideInProd: true },
+      { tab: '5', template: this.ai(), icon: 'auto_awesome', label: 'languages.aiSummary.tab', state: aiState, count: ai.result },
     ];
   });
 

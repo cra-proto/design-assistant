@@ -96,7 +96,7 @@ export class ExportGitHubService {
         seenScripts.add(normalized);
         return true;
       })
-      .map((text) => `<script>${text}</script>`)
+      .map((text) => `<script>\ndocument.addEventListener("DOMContentLoaded", function () {\n${text}\n});\n</script>`)
       .join('\r\n');
 
     if (mainEl) {

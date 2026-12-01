@@ -1,0 +1,86 @@
+<div class="flex justify-content-between">
+  <div>
+    <h2 class="mt-0">{{ 'languages.links.header' | translate }}</h2>
+    <p>{{ 'languages.links.description' | translate }}</p>
+  </div>
+  <p-togglebutton
+    [ngModel]="linkDiffsOnly()"
+    [offLabel]="'common.toggle.showingAll' | translate"
+    [onLabel]="'common.toggle.showingDiffs' | translate"
+    (ngModelChange)="linkDiffsOnly.set($event)"
+    class="h-2.75rem w-14rem min-w-max"
+    offIcon="pi pi-filter-slash"
+    onIcon="pi pi-filter"
+  />
+</div>
+@if (is404()) {
+  <p-message icon="pi pi-times-circle font-bold" severity="error">{{ 'languages.is404' | translate }}</p-message>
+} @else {
+  <p-table [value]="visibleRows()" scrollable scrollHeight="30rem" size="small" stripedRows>
+    <ng-template #header>
+      <tr>
+        <th class="w-5">{{ 'common.language.english' | translate }}</th>
+        <th class="w-5">{{ 'common.language.french' | translate }}</th>
+        <th class="w-2">{{ 'common.status' | translate }}</th>
+      </tr>
+    </ng-template>
+    <ng-template #body let-row>
+      <tr [class]="row.status === 'mismatch' ? 'bg-red' : row.status === 'unknown' ? 'bg-yellow' : null">
+        <td>
+          @if (row.en) {
+            <div>
+              <span class="font-bold">{{ 'languages.links.label.linkText' | translate }}</span>
+              {{ row.en.label }}
+            </div>
+            <div>
+              <span class="font-bold">{{ 'languages.links.label.link' | translate }}</span>
+              <span class="text-sm">{{ row.en.url }}</span>
+            </div>
+            @if (row.status === 'mismatch' && row.expectedFr) {
+              <div>
+                <span class="font-bold">{{ 'languages.links.label.frEquivalent' | translate }}</span>
+                <span class="text-sm">{{ row.expectedFr }}</span>
+              </div>
+            }
+          } @else {
+            <i class="pi pi-minus text-xl"></i>
+          }
+        </td>
+        <td>
+          @if (row.fr) {
+            <div>
+              <span class="font-bold">{{ 'languages.links.label.linkText' | translate }}</span>
+              {{ row.fr.label }}
+            </div>
+            <div>
+              <span class="font-bold">{{ 'languages.links.label.link' | translate }}</span>
+              <span class="text-sm">{{ row.fr.url }}</span>
+            </div>
+            @if (row.status === 'mismatch' && row.expectedEn) {
+              <div>
+                <span class="font-bold">{{ 'languages.links.label.enEquivalent' | translate }}</span>
+                <span class="text-sm">{{ row.expectedEn }}</span>
+              </div>
+            }
+          } @else {
+            <i class="pi pi-minus text-xl"></i>
+          }
+        </td>
+        <td>
+          {{ 'languages.links.status.' + row.status | translate }}
+        </td>
+      </tr>
+    </ng-template>
+    <ng-template #emptymessage>
+      <tr>
+        <td class="text-center" colspan="3">
+          @if (linkDiffsOnly()) {
+            {{ 'languages.noMismatch' | translate }}
+          } @else {
+            {{ 'languages.noLinks' | translate }}
+          }
+        </td>
+      </tr>
+    </ng-template>
+  </p-table>
+}

@@ -29,6 +29,8 @@
  * shadow DOM, iframes
  */
 
+import { normalizeText } from '../../../../utilities/html/normalizer.util';
+
 type HiddenType = 'all' | 'visual' | 'screenreaders' | 'web' | 'print' | 'responsive';
 type HiddenStatus = 'ok' | 'missing' | 'identical' | 'wrongLanguage';
 
@@ -58,7 +60,6 @@ export const PRINT_CLASSES = new Set(['hidden-print']);
 export const RESPONSIVE_CLASSES = new Set(['hidden-xs', 'hidden-sm', 'hidden-md', 'hidden-lg', 'visible-xs', 'visible-sm', 'visible-md', 'visible-lg']);
 
 const TYPE_ORDER: HiddenType[] = ['all', 'visual', 'screenreaders', 'web', 'print', 'responsive'];
-const SPACES = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
 // Currency symbols, percent signs, and digits split by a comma or period (1,234 / 1.5) are formatted differently in EN and FR
 const LANGUAGE_SENSITIVE = /[$€£¥%]|\d[.,]\d/;
 
@@ -94,14 +95,6 @@ function classify(el: Element): { type: HiddenType; reasons: string[] } | null {
   const type: HiddenType = all.length || (visual.length && sr.length) ? 'all' : visual.length ? 'visual' : sr.length ? 'screenreaders' : web.length ? 'web' : print.length ? 'print' : 'responsive';
 
   return { type, reasons: [...all, ...visual, ...sr, ...web, ...print, ...responsive] };
-}
-
-function normalizeText(s: string): string {
-  return s
-    .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '')
-    .replace(SPACES, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 export function extractHidden(doc: Document): HiddenHit[] {
@@ -140,44 +133,6 @@ export function extractHidden(doc: Document): HiddenHit[] {
   });
 
   return hits;
-}
-
-/** Language of a URL's path (/en/ or /fr/), or null for anchors, mailto/tel, and URLs with neither */
-function urlLang(href: string): 'en' | 'fr' | null {
-  if (!href || href.startsWith('#') || /^(mailto|tel|javascript):/i.test(href)) return null;
-  try {
-    const path = new URL(href, 'https://www.canada.ca').pathname;
-    if (/\/en(\/|$)/.test(path)) return 'en';
-    if (/\/fr(\/|$)/.test(path)) return 'fr';
-  } catch {
-    // unparseable URL, ignore
-  }
-  return null;
-}
-
-function getLinks(doc: Document): string[] {
-  const root = doc.querySelector('main') ?? doc.body;
-  return Array.from(root.querySelectorAll('a[href]')).map((a) => a.getAttribute('href') ?? '');
-}
-
-/** English links pointing to /fr/ and French links pointing to /en/.
- *  If both pages have the same number of links, the link at the same position on the other page is shown alongside; otherwise it's left blank. */
-function wrongLanguageLinks(docEN: Document, docFR: Document): HiddenRow[] {
-  const en = getLinks(docEN);
-  const fr = getLinks(docFR);
-  const aligned = en.length === fr.length;
-  const rows: HiddenRow[] = [];
-  const row = (e?: string, f?: string): HiddenRow => ({ type: 'all', name: 'attribute: href', en: e, fr: f, status: 'wrongLanguage' });
-
-  en.forEach((href, i) => {
-    if (urlLang(href) === 'fr') rows.push(row(href, aligned ? fr[i] : undefined));
-  });
-  fr.forEach((href, i) => {
-    if (urlLang(href) !== 'en') return;
-    if (aligned && urlLang(en[i]) === 'fr') return; // already added from the English side
-    rows.push(row(aligned ? en[i] : undefined, href));
-  });
-  return rows;
 }
 
 const keyOf = (h: HiddenHit) => `${h.type}|${h.name}`;
@@ -219,5 +174,5 @@ export function compareHidden(docEN: Document, docFR: Document): HiddenRow[] {
   while (j < fr.length) push(undefined, fr[j++]);
 
   // Array.sort is stable, so document order is kept within each type
-  return [...rows, ...wrongLanguageLinks(docEN, docFR)].sort((x, y) => TYPE_ORDER.indexOf(x.type) - TYPE_ORDER.indexOf(y.type));
+  return rows.sort((x, y) => TYPE_ORDER.indexOf(x.type) - TYPE_ORDER.indexOf(y.type));
 }

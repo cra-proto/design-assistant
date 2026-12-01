@@ -10,16 +10,13 @@ import { AlertContextService } from './alert-context.service';
 import { AlertRewriteGuardService } from './alert-rewrite-guard.service';
 import { AlertRewriteIssueInput, AlertRewriteRepairCandidate, AlertRewriteResult, AlertRewriteService } from './alert-rewrite.service';
 
-import { AlertRewriteRules } from '../../../../../common/prompts/alert-rewrite.prompt';
-import {
-  CraTerminologyEntries,
-  CraTerminologyInstructions,
-  findCraTerminologyViolations,
-  getMatchedCraTerminology,
-  resolveCraTerminologyEntries,
-  type CraTerminologyLanguage,
-  type ResolvedCraTerminologyEntry,
-} from '../../../../../common/prompts/cra-terminology.prompt';
+import { findCraTerminologyViolations, getMatchedCraTerminology, resolveCraTerminologyEntries } from '../../../../../common/prompts/prompt.util';
+
+import { Lang } from '../../../../../common/data.model';
+import { PagePromptKey, ResolvedCraTerminologyEntry } from '../../../../../common/prompts/prompt.model';
+
+import { CraTerminologyEntries, CraTerminologyInstructions } from '../../../../../common/prompts/cra-terminology.prompt';
+import { PagePrompts } from '../../../../../common/prompts/page.prompts';
 import { coerceInteractiveResultLeadIns, getReportableAlerts } from './alert-reportable.utils';
 
 export interface AlertRewriteFallbackNotice {
@@ -112,15 +109,15 @@ export class AlertRewriteOrchestratorService {
     includeExamples: boolean;
     useCompactAlertsPageContext: boolean;
     forceLocalRepairForTesting: boolean;
-    contentLanguage?: CraTerminologyLanguage;
+    contentLanguage?: Lang;
   }): Promise<{
     formattedHtml: string;
     fallbackNotices: AlertRewriteFallbackNotice[];
   }> {
     const start = performance.now();
     const timings = this.createTimings();
-    const rewriteRules = AlertRewriteRules;
-    const retryInstructions = rewriteRules.alertRewrite.retryInstructions;
+    const rewriteConfig = PagePrompts[PagePromptKey.AlertRewrite].pipeline!;
+    const retryInstructions = rewriteConfig.retryInstructions;
 
     let timingStart = performance.now();
     const alertDoc = new DOMParser().parseFromString(params.html, 'text/html');
@@ -154,6 +151,7 @@ export class AlertRewriteOrchestratorService {
       if (!alertElement) continue;
       const alertIndex = i + 1;
       const relevantIssues = this.alertRewriteGuard.getIssuesForAlertIndex(params.issues, alertIndex);
+      const expectedHeadingTag = this.alertRewriteGuard.getExpectedAlertHeadingTag(alertElement);
       const needsPlacementReview = relevantIssues.some((issue) => (issue.category || '').trim().toLowerCase() === 'wrong placement');
       const mayChangeAlertType = relevantIssues.some((issue) => /^(?:wrong|incorrect) (?:alert )?type$/.test((issue.category || '').trim().toLowerCase()));
       if (!params.includeExamples && !relevantIssues.length) {
@@ -223,23 +221,24 @@ export class AlertRewriteOrchestratorService {
 
         timingStart = performance.now();
         const rewriteResponse = await this.openRouter.sendMessages(alertRewriteMessages, params.preferredModel, attempt > 0 ? 0.2 : 0);
+        const rewriteResponseText = rewriteResponse.choices?.[0]?.message?.content ?? '';
         const rewriteAiElapsedMs = performance.now() - timingStart;
         timings.rewriteAiMs += rewriteAiElapsedMs;
-        rewriteModelName = rewriteResponse.usedModel;
+        rewriteModelName = rewriteResponse.model ?? params.preferredModel ?? 'unknown';
         this.debugLog('Alert rewrite AI call timing', {
           alertIndex,
           attempt: attempt + 1,
           requestedModel: params.preferredModel,
           usedModel: rewriteModelName,
           elapsedMs: Math.round(rewriteAiElapsedMs),
-          responseCharacters: rewriteResponse.text.length,
+          responseCharacters: rewriteResponseText.length,
         });
 
         // Parse the model response back into the normalized rewrite contract
         // used by the rest of the pipeline. If parsing fails we cannot safely
         // patch the alert into the page, so we retry with a structure-specific instruction.
         timingStart = performance.now();
-        let parsedResult = this.alertRewrite.parseAlertRewriteResponse(rewriteResponse.text, initialPlan, selectedExamples);
+        let parsedResult = this.alertRewrite.parseAlertRewriteResponse(rewriteResponseText, initialPlan, selectedExamples);
         this.debugLog('Alert rewrite parsed model output', {
           alertIndex,
           attempt: attempt + 1,
@@ -247,7 +246,7 @@ export class AlertRewriteOrchestratorService {
           rewrittenAlert: parsedResult?.rewrittenAlert,
         });
         if (!parsedResult?.rewrittenAlertHtml) {
-          const repairCandidate = this.alertRewrite.parseAlertRewriteRepairCandidate(rewriteResponse.text, selectedExamples);
+          const repairCandidate = this.alertRewrite.parseAlertRewriteRepairCandidate(rewriteResponseText, selectedExamples);
           if (repairCandidate) {
             lastRepairCandidate = repairCandidate;
           }
@@ -264,12 +263,15 @@ export class AlertRewriteOrchestratorService {
           continue;
         }
 
-        const preservedLeadInHtml = this.alertRewriteGuard.preserveOriginalStandaloneLinkLeadIns(parsedResult.rewrittenAlertHtml, alertHtml);
-        if (preservedLeadInHtml !== parsedResult.rewrittenAlertHtml) {
+        const normalizedLearnAboutHtml = this.alertRewriteGuard.moveAddedLearnAboutLeadInOutsideLink(parsedResult.rewrittenAlertHtml, alertHtml);
+        const preservedLeadInHtml = this.alertRewriteGuard.preserveOriginalStandaloneLinkLeadIns(normalizedLearnAboutHtml, alertHtml);
+        const normalizedHeadingHtml = this.alertRewriteGuard.ensureAlertHeadingHierarchy(preservedLeadInHtml, expectedHeadingTag, parsedResult.rewrittenHeading || originalHeading);
+        const deterministicAdjustmentApplied = normalizedHeadingHtml !== parsedResult.rewrittenAlertHtml;
+        if (deterministicAdjustmentApplied) {
           const leadInPreservedResult = this.alertRewrite.parseAlertRewriteResponse(
             JSON.stringify({
               ...parsedResult,
-              rewrittenAlertHtml: preservedLeadInHtml,
+              rewrittenAlertHtml: normalizedHeadingHtml,
             }),
             initialPlan,
             selectedExamples,
@@ -290,6 +292,11 @@ export class AlertRewriteOrchestratorService {
         // Guard 1: semantic alert headings are required for accessibility.
         if (!this.alertRewriteGuard.hasSemanticHeading(parsedResult.rewrittenAlertHtml)) {
           addRetryInstruction('mustHaveHeading', retryInstructions.mustHaveHeading);
+        } else if (!this.alertRewriteGuard.hasAlertHeadingHierarchy(parsedResult.rewrittenAlertHtml, expectedHeadingTag)) {
+          addRetryInstruction(
+            'mustRespectPageHeadingHierarchy',
+            `The page hierarchy requires a semantic <${expectedHeadingTag}> alert heading. Use an actual <${expectedHeadingTag}> element. Preserve existing classes when the semantic heading level remains unchanged; when correcting the semantic level, you may remove the existing styling class.`,
+          );
         }
 
         // Guard 2: compare link presence before vs after rewrite so we do not
@@ -303,6 +310,8 @@ export class AlertRewriteOrchestratorService {
         // every link. Link-removal issues may remove extras, not all links.
         if (originalHasAnchor && !rewrittenHasAnchor) {
           addRetryInstruction('mustKeepLink', retryInstructions.mustKeepLink);
+        } else if (originalHasAnchor && !allowLinkRemoval && this.alertRewriteGuard.getMissingOriginalLinkHrefs(alertHtml, parsedResult.rewrittenAlertHtml).length) {
+          addRetryInstruction('mustKeepAllLinks', retryInstructions.mustKeepAllLinks);
         }
 
         // Guard 4: protected CRA expressions are atomic when retained. Terms
@@ -317,12 +326,11 @@ export class AlertRewriteOrchestratorService {
           addRetryInstruction('protectedTerminologyShortened', this.buildTerminologyInstruction(CraTerminologyInstructions.retryAtomic, shortenedTerms));
         }
 
-        // Guard 5: enforce the paragraph-level link-direction conventions
-        // handled by AlertRewriteGuardService. This is where malformed
-        // "refer to <link>" or link-only sentence patterns trigger a retry.
-        const linkLeadInIssue = rewrittenHasAnchor ? this.alertRewriteGuard.getFullSentenceLinkLeadInIssue(parsedResult.rewrittenAlertHtml) : null;
+        // Guard 5: enforce paragraph-level link-direction conventions only for
+        // source links. Invented links are handled solely by noLinksAllowed.
+        const linkLeadInIssue = originalHasAnchor && rewrittenHasAnchor ? this.alertRewriteGuard.getFullSentenceLinkLeadInIssue(parsedResult.rewrittenAlertHtml) : null;
         if (linkLeadInIssue) {
-          addRetryInstruction(linkLeadInIssue, retryInstructions.fullSentenceLinksNeedLeadIn);
+          addRetryInstruction(linkLeadInIssue, retryInstructions.fullSentenceLinksNeedLeadIn.join(' '));
         }
 
         // Guard 6: if examples are enabled, reject outputs that are too close
@@ -369,6 +377,7 @@ export class AlertRewriteOrchestratorService {
               }).isCopy
             ) {
               rewriteResult = repairedResult;
+              rewriteResultSource = 'local-repair';
               lastRepairCandidate = repairedResult;
               this.addElapsed(timings, 'parseAndGuardMs', timingStart);
               break;
@@ -377,7 +386,7 @@ export class AlertRewriteOrchestratorService {
         }
 
         if (retryReasons.length) {
-          const hardRetryReasons = retryReasons.filter((reason) => reason !== 'mustHaveHeading' && reason !== 'fullSentenceLinksNeedLeadIn' && reason !== 'linkLeadInNotStandalone');
+          const hardRetryReasons = retryReasons.filter((reason) => reason !== 'mustHaveHeading');
           if (!hardRetryReasons.length) {
             softRejectedResult = parsedResult;
             softRejectedReasons = [...retryReasons];
@@ -402,7 +411,7 @@ export class AlertRewriteOrchestratorService {
             break;
           }
           rewriteResult = parsedResult;
-          rewriteResultSource = 'model';
+          rewriteResultSource = deterministicAdjustmentApplied ? 'local-repair' : 'model';
           this.addElapsed(timings, 'parseAndGuardMs', timingStart);
           break;
         }
@@ -428,6 +437,7 @@ export class AlertRewriteOrchestratorService {
           selectedExamples,
           allowLinkRemoval,
           contentLanguage,
+          expectedHeadingTag,
         });
         if (rewriteResult) {
           rewriteResultSource = 'local-repair';
@@ -508,7 +518,6 @@ export class AlertRewriteOrchestratorService {
       const compactExampleDetails = (examples: typeof selectedExamples) =>
         examples.map((example) => ({
           id: example.id,
-          alertType: example.alertType,
           criteria: example.criteria,
           tags: example.tags,
           egHeading: example.egHeading || '',
@@ -606,14 +615,14 @@ export class AlertRewriteOrchestratorService {
     return coerceInteractiveResultLeadIns(this.translate.instant('problems.alerts.interactiveResultLeadIns'));
   }
 
-  private getContentLanguage(doc: Document): CraTerminologyLanguage {
+  private getContentLanguage(doc: Document): Lang {
     const documentLanguage = (doc.documentElement.getAttribute('lang') || '').trim().toLowerCase();
     if (documentLanguage.startsWith('fr')) return 'fr';
     if (documentLanguage.startsWith('en')) return 'en';
     return this.translate.currentLang()?.startsWith('fr') ? 'fr' : 'en';
   }
 
-  private async ensureTerminologyTranslationsLoaded(language: CraTerminologyLanguage): Promise<void> {
+  private async ensureTerminologyTranslationsLoaded(language: Lang): Promise<void> {
     const probeKey = CraTerminologyEntries.find((entry) => entry.language === language)?.termKey;
     if (!probeKey) return;
 

@@ -1,12 +1,17 @@
 import { marker } from '@colsen1991/ngx-translate-extract-marker';
 
+import { Lang } from '../data.model';
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 function markForTranslation() {
+  marker('aiPrompt.alerts._title');
   marker('aiPrompt.role.none');
+  marker('aiPrompt.role.alertRewrite');
   marker('aiPrompt.role.contentDesigner');
   marker('aiPrompt.role.seoExpert');
   marker('aiPrompt.role.accessibilityExpert');
   marker('aiPrompt.role.translator');
+  marker('aiPrompt.role.htmlEditor');
 
   marker('aiPrompt.output.text');
   marker('aiPrompt.output.html');
@@ -25,6 +30,10 @@ function markForTranslation() {
   marker('aiPrompt.tools.description');
   marker('aiPrompt.tools.keywords');
   marker('aiPrompt.tools.languages');
+  marker('aiPrompt.tools.translateIssueDetails');
+
+  marker('aiPrompt.skills.canadaCaStyle');
+  marker('aiPrompt.skills.linkWriting');
 
   marker('aiPrompt.page.headings');
   marker('aiPrompt.page.doormats');
@@ -33,9 +42,7 @@ function markForTranslation() {
   marker('aiPrompt.page.alertRewrite');
   marker('aiPrompt.page.alertExamples');
 
-  marker('aiPrompt.problem.alertsRewrite');
   marker('aiPrompt.problem.alertsProblems');
-  marker('aiPrompt.problem.translateIssueDetails');
 
   marker('aiPrompt.craTerminology.shortForms.payrollDeductions');
   marker('aiPrompt.craTerminology.shortForms.royalAssent');
@@ -51,11 +58,97 @@ export interface PromptConfig {
   jsonSchema?: string; // Unique schema
   examples?: string; // reference to example set for additional prompt set-up
   available?: boolean; // Hides prompt in prod if not ready
+  pipeline?: AlertRewritePipelineConfig; // Optional workflow-specific prompt configuration
 }
+
+export interface ChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+export interface AlertRewritePipelineConfig {
+  styleRulesBase: string[];
+  systemPromptWithExamplesLines: string[];
+  systemPromptWithoutExamplesLines: string[];
+  outputSchemas: {
+    withExamples: string;
+    withoutExamples: string;
+  };
+  conditionalInstructions: {
+    preserveFinalStandaloneLink: string;
+    enforceLinkManifest: string;
+  };
+  retryInstructions: {
+    invalidWrapperHtml: string;
+    noLinksAllowed: string;
+    mustKeepLink: string;
+    mustKeepAllLinks: string;
+    mustHaveHeading: string;
+    avoidExampleCopy: string;
+    fullSentenceLinksNeedLeadIn: readonly string[];
+  };
+}
+
+export interface AlertRewriteExample {
+  id: string;
+  tags: string[];
+  purposeTags?: string[];
+  criteria: string[];
+  egText: string;
+  egHeading?: string;
+  egHtml?: string;
+  egLinks?: AlertRewriteExampleLink[];
+  notes?: string;
+}
+
+export interface AlertRewriteExampleLink {
+  id: string;
+  text: string;
+  href?: string;
+}
+
+export interface CraTerminologyEntryConfig {
+  id: string;
+  language: Lang;
+  termKey: string;
+  introduction: 'allowed' | 'source-only';
+  disallowedShortFormKeys: string[];
+  additionalInstructions?: readonly string[];
+}
+
+export interface ResolvedCraTerminologyEntry extends CraTerminologyEntryConfig {
+  term: string;
+  disallowedShortForms: string[];
+}
+
+export interface CraTerminologyViolation {
+  type: 'introduced' | 'shortened';
+  entry: ResolvedCraTerminologyEntry;
+}
+
+export interface SkillPromptRule {
+  id: string;
+  severity?: 'must' | 'should';
+  text: string;
+}
+
+export interface SkillPromptGroupMap {
+  [SkillPromptKey.CanadaCaStyle]: 'common';
+  [SkillPromptKey.LinkWriting]: 'common' | 'preserveLinks' | 'tooManyLinks';
+}
+
+export interface SkillPromptConfig<TGroup extends string = string> {
+  groups: Readonly<Record<TGroup, readonly SkillPromptRule[]>>;
+}
+
+export type SkillPromptSet = {
+  readonly [Key in SkillPromptKey]: SkillPromptConfig<SkillPromptGroupMap[Key]>;
+};
 
 //Shared role fragments
 export enum RoleKey {
   None = 'aiPrompt.role.none',
+  AlertRewrite = 'aiPrompt.role.alertRewrite',
   ContentDesigner = 'aiPrompt.role.contentDesigner',
   SeoExpert = 'aiPrompt.role.seoExpert',
   AccessibilityExpert = 'aiPrompt.role.accessibilityExpert',
@@ -88,6 +181,13 @@ export enum ToolsPromptKey {
   Description = 'aiPrompt.tools.description',
   Keywords = 'aiPrompt.tools.keywords',
   Languages = 'aiPrompt.tools.languages',
+  TranslateIssueDetails = 'aiPrompt.tools.translateIssueDetails',
+}
+
+//Reusable instruction skill fragments
+export enum SkillPromptKey {
+  CanadaCaStyle = 'aiPrompt.skills.canadaCaStyle',
+  LinkWriting = 'aiPrompt.skills.linkWriting',
 }
 
 //Page task fragments
@@ -101,7 +201,5 @@ export enum PagePromptKey {
 
 //Problem task fragments
 export enum ProblemPromptKey {
-  AlertsRewrite = 'aiPrompt.problem.alertsRewrite',
   AlertsProblems = 'aiPrompt.problem.alertsProblems',
-  TranslateIssueDetails = 'aiPrompt.problem.translateIssueDetails',
 }

@@ -24,13 +24,14 @@ export enum AidaLinks {
   Standalone = '/standalone',
   StandaloneCompare = '/standalone/compare-pages',
   StandaloneScratchPad = '/standalone/scratch-pad',
+  StandaloneRefLinks = '/standalone/referring-links',
   //Dev
   Dev = '/dev',
   DevMonitoring = '/dev/monitoring',
   DevColours = '/dev/colour-generator',
   DevPatterns = '/dev/design-patterns',
   DevPrompts = '/dev/prompt-editor',
-  DevSkills = '/dev/skill-editor',
+  DevPromptsBackup = '/dev/prompt-backup-editor',
   //Utility
   Help = '/help',
   About = '/about-us',

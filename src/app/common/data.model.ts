@@ -31,6 +31,8 @@ export interface CurrentPhase {
 //Project version
 export type DataVersion = 'live' | 'prototype' | 'baseline';
 
+export type Lang = 'en' | 'fr';
+
 //Templates
 export enum PageTemplate {
   Content = 'template.content',
@@ -152,7 +154,7 @@ export type TreeNodeTypes = string | number | boolean | string[] | PageTemplate 
 
 // New project tree data interface
 export interface TreeNodeData {
-  lang: 'en' | 'fr';
+  lang: Lang;
   path: {
     en: string;
     fr: string;
@@ -231,6 +233,7 @@ export interface LangData {
   linksToPortal: boolean; // True if page links to a portal
   linksToSignIn: boolean; // True if page links to a sign-in page
   hasChatbot: boolean; // True if page has chatbot
+  hasFieldflow?: boolean; // True if page has fieldflow
   // jrc:content.json
   owner?: string; // gcContributor
   email?: string; // gcBranch

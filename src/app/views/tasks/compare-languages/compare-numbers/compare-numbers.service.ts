@@ -1,4 +1,4 @@
-type Lang = 'en' | 'fr';
+import { Lang } from '../../../../common/data.model';
 
 export interface NumberHit {
   raw: string; // extracted value, for example: "1 234,56"

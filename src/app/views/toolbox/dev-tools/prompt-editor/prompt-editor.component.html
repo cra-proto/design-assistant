@@ -45,6 +45,18 @@
                     <label [for]="'show_' + fragment.key" class="cursor-pointer font-semibold">{{ fragment.label | translate }}</label>
                   </div>
                 }
+              } @else if (isExamplesTab(tab)) {
+                @for (exampleSet of tab.exampleSets; track exampleSet.key) {
+                  <div class="flex flex-row align-items-center gap-2">
+                    <p-radiobutton
+                      [binary]="true"
+                      [inputId]="'show_example_set_' + exampleSet.key"
+                      [ngModel]="selectedExampleSet().key === exampleSet.key"
+                      (ngModelChange)="selectExampleSet(exampleSet)"
+                    />
+                    <label [for]="'show_example_set_' + exampleSet.key" class="cursor-pointer font-semibold">{{ exampleSet.title | translate }}</label>
+                  </div>
+                }
               } @else {
                 @for (prompt of tab.prompts; track prompt.enumKey) {
                   <div class="flex flex-row align-content-center gap-2">
@@ -72,8 +84,74 @@
                   }
                 }
               }
+              <!--Skills-->
+              @if (isPromptSkill(tab?.prompts?.[0])) {
+                <div class="compact-prompt-editor">
+                  @for (prompt of tab.prompts; track prompt.enumKey) {
+                    @if (isPromptVisible(prompt.enumKey)) {
+                      <h2 class="my-0">{{ prompt.translationKey | translate }}</h2>
+                      @for (group of getSkillGroups(prompt); track group.key) {
+                        <h3>{{ getSkillGroupLabel(group.key) | translate }}</h3>
+                        @for (rule of group.rules; track rule.id) {
+                          <div class="flex flex-column gap-2">
+                            @if (rule.severity) {
+                              <p-iftalabel class="w-12rem">
+                                <p-select
+                                  [(ngModel)]="rule.severity"
+                                  [id]="prompt.enumKey + '_' + rule.id + '_severity'"
+                                  [options]="skillSeverityOptions"
+                                  (onChange)="updateDiff()"
+                                  appendTo="body"
+                                  fluid
+                                  optionLabel="label"
+                                  optionValue="value"
+                                >
+                                  <ng-template let-option pTemplate="item">{{ option.label | translate }}</ng-template>
+                                  <ng-template let-option pTemplate="selectedItem">{{ option.label | translate }}</ng-template>
+                                </p-select>
+                                <label [for]="prompt.enumKey + '_' + rule.id + '_severity'">{{ 'dev.prompts.skills.severity._label' | translate }}</label>
+                              </p-iftalabel>
+                            }
+                            <p-iftalabel>
+                              <textarea [(ngModel)]="rule.text" [autoResize]="true" [id]="prompt.enumKey + '_' + rule.id" (ngModelChange)="updateDiff()" fluid pTextarea rows="2"></textarea>
+                              <label [for]="prompt.enumKey + '_' + rule.id">{{ rule.id }}</label>
+                            </p-iftalabel>
+                          </div>
+                        }
+                      }
+                    }
+                  }
+                </div>
+              }
+              <!--Examples-->
+              @if (isExamplesTab(tab)) {
+                <div class="compact-prompt-editor">
+                  <h2 class="my-0">{{ selectedExampleSet().title | translate }}</h2>
+                  <p>{{ selectedExampleSet().description | translate }}</p>
+                  @for (example of selectedExampleSet().examples; track example.id) {
+                    <h3 [id]="example.id + '_heading'">{{ getAlertRewriteExampleLegend(example) }}</h3>
+                    <div class="example-json-object">
+                      <pre [attr.aria-label]="'dev.prompts.examples.selectionMetadata' | translate" class="prompt-preview example-metadata">{{ getExampleSelectionMetadata(example) }}</pre>
+                      <textarea
+                        [attr.aria-label]="'dev.prompts.examples.editableFinalExample' | translate"
+                        [id]="example.id + '_json'"
+                        [ngModel]="getExampleJsonDraft(example)"
+                        (ngModelChange)="updateExampleJsonDraft(example, $event)"
+                        class="example-json-editor"
+                        fluid
+                        pTextarea
+                        rows="6"
+                      ></textarea>
+                      <pre class="prompt-preview example-metadata" aria-hidden="true">&#125;</pre>
+                    </div>
+                    @if (getExampleJsonError(example); as errorKey) {
+                      <p-message severity="error">{{ errorKey | translate }}</p-message>
+                    }
+                  }
+                </div>
+              }
               <!--Full prompts-->
-              @if (!isFragmentsTab(tab)) {
+              @else if (!isFragmentsTab(tab) && !isSkillsTab(tab) && !isExamplesTab(tab)) {
                 @for (prompt of tab.prompts; track prompt.enumKey) {
                   <!-- String editor -->
                   @if (isPromptString(prompt)) {
@@ -83,7 +161,132 @@
                     </p-iftalabel>
                   }
                   <!-- Config editor -->
-                  @if (isPromptConfig(prompt) && isPromptVisible(prompt.enumKey)) {
+                  @if (isPromptConfig(prompt) && isPromptVisible(prompt.enumKey) && isAlertRewritePipeline(prompt)) {
+                    <div class="compact-prompt-editor">
+                      <h2 class="my-0">{{ prompt.translationKey | translate }}</h2>
+                      @for (group of alertRewritePipelineGroups; track group.key) {
+                        @for (section of group.sections; track section.key) {
+                          @if (section.options?.length) {
+                            @if (!section.hideLabel && section.label) {
+                              <h3>{{ section.label | translate }}</h3>
+                            }
+                            @for (option of section.options; track option.key) {
+                              <h4>{{ option.label | translate }}</h4>
+                              @if ((option.key === 'systemWithExamples' || option.key === 'systemWithoutExamples') && option.bulletItems) {
+                                @for (instruction of option.bulletItems; track $index; let instructionIndex = $index) {
+                                  <p-iftalabel>
+                                    <textarea
+                                      [autoResize]="true"
+                                      [id]="'alert_rewrite_' + option.key + '_' + instructionIndex"
+                                      [ngModel]="instruction"
+                                      (ngModelChange)="updateAlertRewriteSystemInstruction(option.key, instructionIndex, $event)"
+                                      class="rewrite-prompt-editor"
+                                      fluid
+                                      pTextarea
+                                      rows="2"
+                                    ></textarea>
+                                    <label [for]="'alert_rewrite_' + option.key + '_' + instructionIndex">
+                                      {{ 'dev.prompts.alertRewrite.instructionLabel' | translate: { number: instructionIndex + 1 } }}
+                                    </label>
+                                  </p-iftalabel>
+                                }
+                              } @else if (option.key === 'outputSchemaWithExamples' || option.key === 'outputSchemaWithoutExamples') {
+                                <p-iftalabel>
+                                  <textarea
+                                    [autoResize]="true"
+                                    [id]="'alert_rewrite_' + option.key"
+                                    [ngModel]="getAlertRewriteOutputSchemaDraft(option.key)"
+                                    (ngModelChange)="updateAlertRewriteOutputSchema(option.key, $event)"
+                                    class="rewrite-prompt-editor"
+                                    fluid
+                                    pTextarea
+                                    rows="3"
+                                  ></textarea>
+                                  <label [for]="'alert_rewrite_' + option.key">{{ 'dev.prompts.alertRewrite.outputSchemaLabel' | translate }}</label>
+                                </p-iftalabel>
+                                @if (getAlertRewriteOutputSchemaError(option.key); as errorKey) {
+                                  <p-message severity="error">{{ errorKey | translate }}</p-message>
+                                }
+                              } @else {
+                                <pre class="prompt-preview">{{ getPipelineOptionContent(option) }}</pre>
+                              }
+                            }
+                          } @else {
+                            <h3>{{ section.label ?? '' | translate }}</h3>
+                            @if (section.key === 'retryInstructions' && section.conditionItems) {
+                              @for (retry of section.conditionItems; track retry.key) {
+                                <h4>{{ retry.condition | translate }}</h4>
+                                @if (retry.bulletItems) {
+                                  @for (instruction of retry.bulletItems; track $index; let instructionIndex = $index) {
+                                    <p-iftalabel>
+                                      <textarea
+                                        [autoResize]="true"
+                                        [id]="'alert_rewrite_retry_' + retry.key + '_' + instructionIndex"
+                                        [ngModel]="instruction"
+                                        (ngModelChange)="updateAlertRewriteRetryInstruction(retry.key, $event, instructionIndex)"
+                                        class="rewrite-prompt-editor"
+                                        fluid
+                                        pTextarea
+                                        rows="2"
+                                      ></textarea>
+                                      <label [for]="'alert_rewrite_retry_' + retry.key + '_' + instructionIndex">
+                                        {{ 'dev.prompts.alertRewrite.instructionLabel' | translate: { number: instructionIndex + 1 } }}
+                                      </label>
+                                    </p-iftalabel>
+                                  }
+                                } @else {
+                                  <textarea
+                                    [attr.aria-label]="retry.condition | translate"
+                                    [autoResize]="true"
+                                    [id]="'alert_rewrite_retry_' + retry.key"
+                                    [ngModel]="retry.instruction"
+                                    (ngModelChange)="updateAlertRewriteRetryInstruction(retry.key, $event)"
+                                    class="rewrite-prompt-editor"
+                                    fluid
+                                    pTextarea
+                                    rows="2"
+                                  ></textarea>
+                                }
+                              }
+                            } @else if (section.key === 'baseRules' && section.bulletItems) {
+                              @for (rule of section.bulletItems; track $index; let ruleIndex = $index) {
+                                <p-iftalabel>
+                                  <textarea
+                                    [autoResize]="true"
+                                    [id]="'alert_rewrite_base_rule_' + ruleIndex"
+                                    [ngModel]="rule"
+                                    (ngModelChange)="updateAlertRewriteBaseRule(ruleIndex, $event)"
+                                    class="rewrite-prompt-editor"
+                                    fluid
+                                    pTextarea
+                                    rows="2"
+                                  ></textarea>
+                                  <label [for]="'alert_rewrite_base_rule_' + ruleIndex">
+                                    {{ 'dev.prompts.alertRewrite.baseRuleLabel' | translate: { number: ruleIndex + 1 } }}
+                                  </label>
+                                </p-iftalabel>
+                              }
+                            } @else if (section.key === 'preserveFinalStandaloneLink' || section.key === 'enforceLinkManifest') {
+                              <textarea
+                                [attr.aria-label]="section.label ?? '' | translate"
+                                [autoResize]="true"
+                                [id]="'alert_rewrite_' + section.key"
+                                [ngModel]="section.content"
+                                (ngModelChange)="updateAlertRewriteConditionalInstruction(section.key, $event)"
+                                class="rewrite-prompt-editor"
+                                fluid
+                                pTextarea
+                                rows="2"
+                              ></textarea>
+                            } @else {
+                              <pre class="prompt-preview">{{ getPipelineSectionContent(section) }}</pre>
+                            }
+                          }
+                        }
+                      }
+                    </div>
+                  }
+                  @if (isPromptConfig(prompt) && isPromptVisible(prompt.enumKey) && !isAlertRewritePipeline(prompt)) {
                     <h2 class="my-0">{{ prompt.translationKey | translate }}</h2>
                     <!--Fragment dropdowns-->
                     <div class="flex flex-column lg:flex-row gap-2">
@@ -150,7 +353,16 @@
                     </div>
                     <!-- Task textarea -->
                     <p-iftalabel>
-                      <textarea [(ngModel)]="prompt.promptText.task" [autoResize]="true" [id]="prompt.enumKey + '_task'" (ngModelChange)="updateDiff()" fluid pTextarea rows="2"></textarea>
+                      <textarea
+                        [(ngModel)]="prompt.promptText.task"
+                        [autoResize]="prompt.enumKey !== 'AlertsProblems'"
+                        [class.prompt-content-sized]="prompt.enumKey === 'AlertsProblems'"
+                        [id]="prompt.enumKey + '_task'"
+                        (ngModelChange)="updateDiff()"
+                        fluid
+                        pTextarea
+                        rows="2"
+                      ></textarea>
                       <label [for]="prompt.enumKey + '_task'">{{ 'aiPrompt.component.task' | translate }}</label>
                     </p-iftalabel>
 
@@ -200,33 +412,126 @@
                 <span [class.text-red]="!prompt.promptText.available">{{ prompt.translationKey | translate }}</span>
               </ng-template>
             </p-select>
-            <pre class="prompt-preview">{{ aiPrompt() }}</pre>
+            @if (selectedPromptIsAlertRewritePipeline()) {
+              <p>{{ 'dev.prompts.alertRewrite.testUnavailable' | translate }}</p>
+              @for (group of alertRewritePipelineGroups; track group.key) {
+                @for (section of group.sections; track section.key) {
+                  @if (section.options?.length) {
+                    @if (!section.hideLabel && section.label) {
+                      <h3>{{ section.label | translate }}</h3>
+                    }
+                    @for (option of section.options; track option.key) {
+                      <h4>{{ option.label | translate }}</h4>
+                      <pre class="prompt-preview">{{ getPipelineOptionContent(option) }}</pre>
+                    }
+                  } @else {
+                    <h3>{{ section.label ?? '' | translate }}</h3>
+                    <pre class="prompt-preview">{{ getPipelineSectionContent(section) }}</pre>
+                  }
+                }
+              }
+            } @else if (selectedPromptIsAlertRewriteExamples()) {
+              @for (example of alertRewriteExamples; track example.id) {
+                <h3>{{ getAlertRewriteExampleLegend(example) }}</h3>
+                <pre class="prompt-preview">{{ getFormattedExamplePreview(example) }}</pre>
+              }
+            } @else if (selectedPromptIsAlertProblems()) {
+              @for (section of alertProblemsSections; track section.key) {
+                <h3>{{ section.label ?? '' | translate }}</h3>
+                <pre class="prompt-preview">{{ section.content }}</pre>
+              }
+            } @else if (selectedPromptIsSkill()) {
+              <p>{{ 'dev.prompts.skills.testUnavailable' | translate }}</p>
+              @for (group of getSelectedSkillGroups(); track group.key) {
+                <h3>{{ getSkillGroupLabel(group.key) | translate }}</h3>
+                @for (rule of group.rules; track rule.id) {
+                  <h4>{{ rule.id }}</h4>
+                  <pre class="prompt-preview">{{ rule.text }}</pre>
+                }
+              }
+            } @else {
+              <pre class="prompt-preview">{{ aiPrompt() }}</pre>
+            }
           </div>
-          <div>
-            <h3 class="my-1">{{ 'dev.prompts.preview.testContent' | translate }}</h3>
-            <p-iftalabel>
-              <textarea id="content" [(ngModel)]="description" class="secondary-outline min-h-6rem" autoResize="true" fluid pTextarea rows="3" variant="outlined"></textarea>
-              <label for="content">{{ 'dev.prompts.preview.testContentLabel' | translate }}</label>
-            </p-iftalabel>
-          </div>
-          <div class="flex gap-2">
-            <p-button [disabled]="!getSelectedPromptConfig()" (onClick)="testResult()">{{ 'dev.prompts.preview.getResult' | translate }}</p-button>
-            <p-button [disabled]="!getSelectedPromptConfig()" (onClick)="testResponse()">{{ 'dev.prompts.preview.getResponse' | translate }}</p-button>
-          </div>
-          @if (aiState().loading) {
-            <p-progressspinner />
-          }
-          @if (aiState().error) {
-            <p-message severity="error">{{ aiState().error! }}</p-message>
-          }
-          @if (aiState().respondingModel) {
-            <small>Answered by: {{ aiState().respondingModel }}</small>
-          }
-          @if (result) {
-            {{ result }}
-          }
-          @if (response) {
-            <pre class="prompt-preview">{{ response | json }}</pre>
+          @if (!selectedPromptIsAlertRewritePipeline() && !selectedPromptIsAlertRewriteExamples() && !selectedPromptIsSkill()) {
+            <div>
+              @if (selectedPromptIsAlertProblems()) {
+                <h3 class="my-1">{{ 'dev.prompts.preview.alertProblems.testPage' | translate }}</h3>
+                <div class="flex flex-column md:flex-row gap-2 align-items-start">
+                  <div class="flex-1 w-full">
+                    <input
+                      id="alertProblemsTestUrl"
+                      [attr.aria-label]="'dev.prompts.preview.alertProblems.enterTestPageUrl' | translate"
+                      [ngModel]="alertProblemsTestUrl"
+                      [placeholder]="'dev.prompts.preview.alertProblems.enterTestPageUrl' | translate"
+                      (ngModelChange)="onAlertProblemsTestUrlChange($event)"
+                      class="w-full"
+                      fluid
+                      pInputText
+                      type="url"
+                    />
+                  </div>
+                  <p-button
+                    [disabled]="!alertProblemsTestUrl.trim() || alertProblemsTestLoading()"
+                    [label]="'dev.prompts.preview.alertProblems.loadPage' | translate"
+                    (onClick)="loadAlertProblemsTestPage()"
+                    icon="pi pi-download"
+                  />
+                </div>
+                @if (alertProblemsTestLoading()) {
+                  <p-progressspinner />
+                }
+                @if (alertProblemsTestError()) {
+                  <p-message severity="error">
+                    {{ 'dev.prompts.preview.alertProblems.loadError' | translate: { error: alertProblemsTestError() } }}
+                  </p-message>
+                }
+                <h3>{{ 'dev.prompts.preview.alertProblems.generatedPayload' | translate }}</h3>
+                <textarea
+                  id="alertProblemsTestContent"
+                  [(ngModel)]="alertProblemsTestContent"
+                  [attr.aria-label]="'dev.prompts.preview.alertProblems.generatedPayload' | translate"
+                  (ngModelChange)="alertProblemsTestPayloadInvalid.set(false)"
+                  class="secondary-outline min-h-6rem"
+                  fluid
+                  pTextarea
+                  rows="12"
+                  variant="outlined"
+                ></textarea>
+                @if (alertProblemsTestPayloadInvalid()) {
+                  <p-message severity="error">{{ 'dev.prompts.preview.alertProblems.invalidPayload' | translate }}</p-message>
+                }
+              } @else {
+                <h3 class="my-1">{{ 'dev.prompts.preview.testContent' | translate }}</h3>
+                <p-iftalabel>
+                  <textarea id="content" [(ngModel)]="description" class="secondary-outline min-h-6rem" autoResize="true" fluid pTextarea rows="3" variant="outlined"></textarea>
+                  <label for="content">{{ 'dev.prompts.preview.testContentLabel' | translate }}</label>
+                </p-iftalabel>
+              }
+            </div>
+            <div class="flex gap-2">
+              <p-button [disabled]="!getSelectedPromptConfig() || !hasTestContent() || alertProblemsTestLoading()" (onClick)="testResult()" type="button">
+                {{ 'dev.prompts.preview.getResult' | translate }}
+              </p-button>
+              <p-button [disabled]="!getSelectedPromptConfig() || !hasTestContent() || alertProblemsTestLoading()" (onClick)="testResponse()" type="button">
+                {{ 'dev.prompts.preview.getResponse' | translate }}
+              </p-button>
+            </div>
+            @if (aiState().loading) {
+              <p-progressspinner />
+            }
+            @if (aiState().error) {
+              <p-message severity="error">{{ aiState().error! }}</p-message>
+            }
+            @if (aiState().respondingModel) {
+              <small>Answered by: {{ aiState().respondingModel }}</small>
+            }
+            @if (result) {
+              <pre class="prompt-preview">{{ formatTestResult(result) }}</pre>
+            }
+            @if (response) {
+              <pre class="prompt-preview">{{ response | json }}</pre>
+            }
           }
         </div>
       </div>
@@ -235,15 +540,21 @@
       <div [class]="styleCardService.cardStyles(undefined, undefined, undefined, undefined, undefined, 'border-top-none border-noround-top')" class="w-limited">
         <h2 class="my-1">{{ 'dev.prompts.pr.header' | translate }}</h2>
         @if (hasChanges()) {
-          @let prompts = tabs[selectedPromptTab()].prompts;
           <!--Review-->
           <div #diffContainer></div>
           <!--Export-->
           <p-fieldset [collapsed]="true" [legend]="'dev.prompts.pr.filePreview' | translate" [toggleable]="true" styleClass="secondary-outline mb-3">
-            <pre #filePreview><code class="language-typescript">{{ prompts ? rebuildPromptFile(tabs[selectedPromptTab()].tool, prompts) : rebuildSharedFile() }}</code></pre>
+            <pre #filePreview><code class="language-typescript">{{ rebuildTabFile(tabs[selectedPromptTab()]) }}</code></pre>
           </p-fieldset>
           <!--Open PR-->
-          <p-button [disabled]="!signInService.user()" [label]="'dev.prompts.button.openPR' | translate" (onClick)="openPullRequest(tabs[selectedPromptTab()].tool, prompts)" icon="pi pi-send" />
+          <p-button
+            [disabled]="
+              !signInService.user() || (isExamplesTab(tabs[selectedPromptTab()]) && hasInvalidExampleJson()) || (tabs[selectedPromptTab()].tool === 'Page' && hasInvalidAlertRewriteOutputSchema())
+            "
+            [label]="'dev.prompts.button.openPR' | translate"
+            (onClick)="openPullRequest(tabs[selectedPromptTab()])"
+            icon="pi pi-send"
+          />
         } @else {
           <p-message icon="pi pi-info-circle" severity="info">{{ 'dev.prompts.pr.noChangesMessage' | translate }}</p-message>
         }
