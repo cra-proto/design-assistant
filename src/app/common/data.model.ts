@@ -147,6 +147,48 @@ export interface AlertIssuesReport {
   };
 }
 
+export interface DoormatIssueData {
+  translationId?: string;
+  issueId: string;
+  severity: 'High' | 'Medium' | 'Low';
+  rowType: 'section' | 'doormat';
+  doormatIndex?: number;
+  affectedDoormatIndexes: number[];
+  sectionIndex: number;
+  sectionTitle: string;
+  issue?: string;
+  evidence?: string;
+  recommendation?: string;
+  evidenceParams?: Record<string, string | number>;
+  source: 'deterministic' | 'model-derived' | 'model';
+  include: boolean;
+}
+
+export interface DoormatIssueTranslationData {
+  translationId: string;
+  issue: string;
+  evidence: string;
+  recommendation: string;
+}
+
+export interface DoormatIssuesTranslationData {
+  translatedAt: string;
+  model?: string;
+  issues: DoormatIssueTranslationData[];
+}
+
+export interface DoormatIssuesReport {
+  validationVersion?: number;
+  usedLocalFallback?: boolean;
+  analyzedHtmlHash: string;
+  analyzedAt: string;
+  model?: string;
+  issues: DoormatIssueData[];
+  translations?: {
+    fr?: DoormatIssuesTranslationData;
+  };
+}
+
 // All types used by TreeNodeData
 export type TreeNodeTypes = string | number | boolean | string[] | PageTemplate | PageProblem | undefined;
 
@@ -191,8 +233,8 @@ export interface TreeNodeData {
   notes?: PageNotes;
   // Persisted issue-analysis reports
   issueReports?: {
-    en?: { alerts?: AlertIssuesReport };
-    fr?: { alerts?: AlertIssuesReport };
+    en?: { alerts?: AlertIssuesReport; doormats?: DoormatIssuesReport };
+    fr?: { alerts?: AlertIssuesReport; doormats?: DoormatIssuesReport };
   };
   // Approval tracking
   approved?: ApprovalData;

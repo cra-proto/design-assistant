@@ -115,6 +115,14 @@ export class AlertService {
     return this.frenchTranslationStates()[pagePath]?.status ?? 'idle';
   }
 
+  async clearAnalysis(pagePath: string): Promise<void> {
+    const translationRunId = (this.translationRunIds.get(pagePath) ?? 0) + 1;
+    this.translationRunIds.set(pagePath, translationRunId);
+    this.setFrenchTranslationStatus(pagePath, translationRunId, 'idle');
+    if (!this.projectState.clearIssueReport(pagePath, 'alerts')) return;
+    if (!(await this.projectState.saveProject())) throw new Error(this.translate.instant('problems.alerts.clearError'));
+  }
+
   hasCompleteFrenchTranslation(report: AlertIssuesReport): boolean {
     const reportableIssues = report.issues.filter((issue) => !isNoAlertIssue(issue));
     if (!reportableIssues.length) return true;

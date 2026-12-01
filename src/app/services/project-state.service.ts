@@ -21,6 +21,7 @@ import { environment } from '../../environments/environment';
 import { FlattenedTreeNode, TableColumn } from '../common/data-patch.model';
 import {
   AlertIssuesReport,
+  DoormatIssuesReport,
   GitHubRepo,
   GitHubUser,
   LangData,
@@ -411,6 +412,47 @@ export class ProjectStateService {
     match.node.data.issueReports ??= {};
     const languageReports = (match.node.data.issueReports[match.lang] ??= {});
     languageReports.alerts = structuredClone(report);
+    this.project.update((project) => ({
+      ...project,
+      projectData: [...project.projectData],
+      lastModified: new Date(),
+    }));
+    return true;
+  }
+
+  public getDoormatIssuesReport(path: string): DoormatIssuesReport | null {
+    const match = this.findNodeAndLanguageByPath(path);
+    const report = match?.node.data?.issueReports?.[match.lang]?.doormats;
+    return report ? structuredClone(report) : null;
+  }
+
+  public setDoormatIssuesReport(path: string, report: DoormatIssuesReport): boolean {
+    const match = this.findNodeAndLanguageByPath(path);
+    if (!match?.node.data) {
+      console.warn(`Unable to store doormat issues report: project page not found for path "${path}".`);
+      return false;
+    }
+
+    match.node.data.issueReports ??= {};
+    const languageReports = (match.node.data.issueReports[match.lang] ??= {});
+    languageReports.doormats = structuredClone(report);
+    this.project.update((project) => ({
+      ...project,
+      projectData: [...project.projectData],
+      lastModified: new Date(),
+    }));
+    return true;
+  }
+
+  public clearIssueReport(path: string, reportType: 'alerts' | 'doormats'): boolean {
+    const match = this.findNodeAndLanguageByPath(path);
+    const issueReports = match?.node.data?.issueReports;
+    const languageReports = issueReports?.[match?.lang ?? 'en'];
+    if (!match?.node.data || !issueReports || !languageReports?.[reportType]) return false;
+
+    delete languageReports[reportType];
+    if (!Object.keys(languageReports).length) delete issueReports[match.lang];
+    if (!Object.keys(issueReports).length) delete match.node.data.issueReports;
     this.project.update((project) => ({
       ...project,
       projectData: [...project.projectData],

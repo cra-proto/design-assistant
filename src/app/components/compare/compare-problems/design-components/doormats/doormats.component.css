@@ -1,0 +1,16 @@
+.severity-col {
+  width: 8rem;
+}
+
+:host ::ng-deep .doormat-table .p-datatable-tbody > tr > td,
+:host ::ng-deep .doormat-table .p-datatable-thead > tr > th {
+  vertical-align: top;
+  white-space: normal;
+}
+
+.doormat-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
