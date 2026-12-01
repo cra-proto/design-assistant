@@ -28,6 +28,7 @@ import { ProjectStateService } from '../../../services/project-state.service';
 import { StyleCardService } from '../../../services/style-card.service';
 import { CompareService } from '../compare-versions/compare-versions.service';
 import { ReviewLanguagesService } from './compare-languages.service';
+import { alignNumbers, extractNumbers, NumberRow } from './compare-numbers/compare-numbers.service';
 
 import { generateUrl } from '../../../utilities/html/link.util';
 
@@ -39,7 +40,6 @@ import { environment } from '../../../../environments/environment';
 import { compareHidden, HiddenRow } from './compare-hidden/compare-hidden';
 import { compareHTML, CountRow } from './compare-html/compare-html';
 import { CompareLinksService, LinkRow } from './compare-links/compare-links';
-import { alignNumbers, extractNumbers, NumberRow } from './compare-numbers/compare-numbers';
 
 export interface DataMismatch {
   label: string;
