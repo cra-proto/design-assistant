@@ -152,6 +152,20 @@ export class DoormatService {
     };
 
     for (const summary of summaries) {
+      if (summary.hasFieldflow) {
+        findings.push({
+          issueId: 'valid-dropdown-enhancement',
+          severity: 'OK',
+          rowType: 'doormat',
+          doormatIndex: summary.index,
+          affectedDoormatIndexes: [summary.index],
+          sectionIndex: summary.sectionIndex,
+          sectionTitle: summary.sectionTitle,
+          source: 'deterministic',
+          include: false,
+          evidenceParams: { count: summary.fieldflowLinkCount },
+        });
+      }
       if (summary.hasSplitHeadingLink) addDoormatFinding(summary, 'split-heading-link', 'High');
       const nonFieldflowLinkCount = summary.itemLinkCount - summary.fieldflowLinkCount;
       if (nonFieldflowLinkCount > 1 && !summary.hasSplitHeadingLink && !summary.hasDescriptionLink) addDoormatFinding(summary, 'multiple-links', 'High');

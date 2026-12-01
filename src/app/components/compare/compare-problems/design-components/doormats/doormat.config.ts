@@ -4,7 +4,7 @@ export type DoormatPageLanguage = 'en' | 'fr';
 
 export type DoormatTemplate = 'current' | 'legacy';
 
-export type DoormatSeverity = 'High' | 'Medium' | 'Low';
+export type DoormatSeverity = 'High' | 'Medium' | 'Low' | 'OK';
 
 export interface DoormatSummary {
   index: number;
@@ -38,6 +38,7 @@ export interface DoormatSummary {
 export type DoormatFinding = DoormatIssueData;
 
 export type DoormatDeterministicIssueId =
+  | 'valid-dropdown-enhancement'
   | 'outdated-topic-page-template'
   | 'split-heading-link'
   | 'multiple-links'
@@ -90,9 +91,11 @@ export const DOORMAT_SEVERITY_RANK: Record<DoormatSeverity, number> = {
   High: 3,
   Medium: 2,
   Low: 1,
+  OK: 0,
 };
 
 const DOORMAT_ISSUE_I18N_KEYS: Record<DoormatDeterministicIssueId, string> = {
+  'valid-dropdown-enhancement': 'problems.doormats.issue.validDropdownEnhancement',
   'outdated-topic-page-template': 'problems.doormats.issue.outdatedTemplate',
   'split-heading-link': 'problems.doormats.issue.splitHeadingLink',
   'multiple-links': 'problems.doormats.issue.multipleLinks',
@@ -117,6 +120,7 @@ const DOORMAT_ISSUE_I18N_KEYS: Record<DoormatDeterministicIssueId, string> = {
 };
 
 const DOORMAT_EVIDENCE_I18N_KEYS: Record<DoormatDeterministicIssueId, string> = {
+  'valid-dropdown-enhancement': 'problems.doormats.evidence.validDropdownEnhancement',
   'outdated-topic-page-template': 'problems.doormats.evidence.outdatedTemplate',
   'split-heading-link': 'problems.doormats.evidence.splitHeadingLink',
   'multiple-links': 'problems.doormats.evidence.multipleLinks',
@@ -141,6 +145,7 @@ const DOORMAT_EVIDENCE_I18N_KEYS: Record<DoormatDeterministicIssueId, string> = 
 };
 
 const DOORMAT_RECOMMENDATION_I18N_KEYS: Record<DoormatDeterministicIssueId, string> = {
+  'valid-dropdown-enhancement': 'problems.doormats.recommendation.validDropdownEnhancement',
   'outdated-topic-page-template': 'problems.doormats.recommendation.outdatedTemplate',
   'split-heading-link': 'problems.doormats.recommendation.splitHeadingLink',
   'multiple-links': 'problems.doormats.recommendation.multipleLinks',

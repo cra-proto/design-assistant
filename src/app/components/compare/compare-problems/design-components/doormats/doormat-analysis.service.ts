@@ -10,6 +10,8 @@ import { FetchService } from '../../../../../services/fetch.service';
 import { ProjectStateService } from '../../../../../services/project-state.service';
 import { DoormatService } from './doormat.service';
 
+import { hashString } from '../../../../../utilities/html/hash.util';
+
 import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.config';
 import { DoormatIssuesReport, DoormatIssueTranslationData } from '../../../../../common/data.model';
 import { ChatMessage } from '../../../../../common/prompts/prompt.model';
@@ -191,9 +193,9 @@ export class DoormatAnalysisService {
       '## Required output schema',
       JSON.stringify(assets.schema),
       '## Runtime issue ownership',
-      `AWS-AIDA calculates these issues locally. Do not return them in section_issues or doormat issues: ${[...LOCALLY_DERIVED_ISSUE_IDS].join(', ')}. Continue returning all required classifications and assessments used to derive them.`,
+      `These issues are calculated locally. Do not return them in section_issues or doormat issues: ${[...LOCALLY_DERIVED_ISSUE_IDS].join(', ')}. Continue returning all required classifications and assessments used to derive them.`,
       '## Report language',
-      'Return model-authored issue descriptions, evidence, recommendations, classification reasons, and assessment explanations in English. AWS-AIDA creates and stores the Canadian French report separately.',
+      'Return model-authored issue descriptions, evidence, recommendations, classification reasons, and assessment explanations in English. The Canadian French report is created and stored separately.',
     ].join('\n\n');
     let response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(payload)), preferredModel, 0);
     let responseText = response.choices?.[0]?.message?.content ?? '';
@@ -264,7 +266,7 @@ export class DoormatAnalysisService {
     return {
       ...report,
       issues: this.cloneFindings(report.issues),
-      isCurrent: !!sourceHtml && report.analyzedHtmlHash === this.fetchService.hashString(sourceHtml),
+      isCurrent: !!sourceHtml && report.analyzedHtmlHash === hashString(sourceHtml),
     };
   }
 
@@ -347,6 +349,8 @@ export class DoormatAnalysisService {
           descriptionCharacterCount: summary.descriptionCharacterCount,
           headingLevel: summary.headingLevel,
           itemLinkCount: summary.itemLinkCount,
+          fieldflowLinkCount: summary.fieldflowLinkCount,
+          nonFieldflowLinkCount: Math.max(summary.itemLinkCount - summary.fieldflowLinkCount, 0),
           headingLinkCount: summary.headingLinkCount,
           descriptionLinkCount: summary.descriptionLinkCount,
           hasSplitHeadingLink: summary.hasSplitHeadingLink,
@@ -1264,12 +1268,12 @@ export class DoormatAnalysisService {
     const report: DoormatIssuesReport = {
       validationVersion: DOORMAT_ANALYSIS_VERSION,
       usedLocalFallback,
-      analyzedHtmlHash: this.fetchService.hashString(sourceHtml),
+      analyzedHtmlHash: hashString(sourceHtml),
       analyzedAt: new Date().toISOString(),
       model,
       issues: this.cloneFindings(issues).map((issue, index) => ({ ...issue, translationId: String(index + 1) })),
     };
-    if (!this.projectState.setDoormatIssuesReport(pagePath, report)) throw new Error('AWS-AIDA could not save the doormat analysis.');
+    if (!this.projectState.setDoormatIssuesReport(pagePath, report)) throw new Error(this.translate.instant('problems.doormats.saveError'));
     return report;
   }
 

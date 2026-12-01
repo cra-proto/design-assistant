@@ -52,6 +52,7 @@ export class DesignComponentsComponent {
   protected readonly doormatCategories = computed(() => {
     const bestSeverity = new Map<DoormatFinding['issueId'], DoormatFinding['severity']>();
     for (const finding of this.doormatState().findings) {
+      if (!finding.include) continue;
       const current = bestSeverity.get(finding.issueId);
       if (!current || DOORMAT_SEVERITY_RANK[finding.severity] > DOORMAT_SEVERITY_RANK[current]) bestSeverity.set(finding.issueId, finding.severity);
     }

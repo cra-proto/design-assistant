@@ -141,6 +141,7 @@ export class DoormatsComponent {
   protected severityClass(severity: string): string {
     if (severity === 'High') return 'chip-severe';
     if (severity === 'Medium') return 'chip-med';
+    if (severity === 'OK') return 'chip-ok';
     return 'chip-minor';
   }
 

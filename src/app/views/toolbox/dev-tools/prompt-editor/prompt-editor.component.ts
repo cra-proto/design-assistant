@@ -33,7 +33,7 @@ import { CompareService } from '../../../tasks/compare-versions/compare-versions
 
 import { stringToDoc } from '../../../../utilities/html/extract-content.util';
 
-import { OutputKey, PagePromptKey, ProblemPromptKey, PromptConfig, RoleKey, RubricKey, ToolsPromptKey } from '../../../../common/prompts/prompt.model';
+import { OutputKey, PagePromptKey, ProblemPromptKey, PromptConfig, RoleKey, RubricKey, SkillPromptKey, ToolsPromptKey } from '../../../../common/prompts/prompt.model';
 
 import { AlertRewriteExamples, type AlertRewriteExample } from '../../../../common/prompts/alert-rewrite.examples';
 import { PagePrompts } from '../../../../common/prompts/page.prompts';

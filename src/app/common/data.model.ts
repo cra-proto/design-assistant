@@ -150,7 +150,7 @@ export interface AlertIssuesReport {
 export interface DoormatIssueData {
   translationId?: string;
   issueId: string;
-  severity: 'High' | 'Medium' | 'Low';
+  severity: 'High' | 'Medium' | 'Low' | 'OK';
   rowType: 'section' | 'doormat';
   doormatIndex?: number;
   affectedDoormatIndexes: number[];
