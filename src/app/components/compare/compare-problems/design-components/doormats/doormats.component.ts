@@ -1,9 +1,11 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 import { ButtonModule } from 'primeng/button';
+import { CheckboxModule } from 'primeng/checkbox';
 import { MessageModule } from 'primeng/message';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TableModule } from 'primeng/table';
@@ -13,9 +15,17 @@ import { DoormatService } from './doormat.service';
 
 import { DOORMAT_SEVERITY_RANK, DoormatFinding, DoormatGuidanceState, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
 
+interface DoormatReportSection {
+  sectionIndex: number;
+  sectionTitle: string;
+  doormatCount: number;
+  sectionFindings: DoormatFinding[];
+  doormatFindings: DoormatFinding[];
+}
+
 @Component({
   selector: 'aida-doormat-problems',
-  imports: [CommonModule, TranslatePipe, ButtonModule, MessageModule, ProgressSpinnerModule, TableModule],
+  imports: [CommonModule, FormsModule, TranslatePipe, ButtonModule, CheckboxModule, MessageModule, ProgressSpinnerModule, TableModule],
   templateUrl: './doormats.component.html',
   styleUrl: './doormats.component.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +47,7 @@ export class DoormatsComponent {
   protected readonly issues = signal<DoormatFinding[]>([]);
   protected readonly loading = signal(false);
   protected readonly clearingResults = signal(false);
+  protected readonly savingIncludes = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly hasAnalysis = signal(false);
   protected readonly analysisCurrent = signal(false);
@@ -60,6 +71,33 @@ export class DoormatsComponent {
       return (left.doormatIndex ?? 0) - (right.doormatIndex ?? 0);
     }),
   );
+  protected readonly reportSections = computed<DoormatReportSection[]>(() => {
+    const sections = new Map<number, DoormatReportSection>();
+    for (const summary of this.analysis()?.summaries ?? []) {
+      const section = sections.get(summary.sectionIndex) ?? {
+        sectionIndex: summary.sectionIndex,
+        sectionTitle: summary.sectionTitle,
+        doormatCount: 0,
+        sectionFindings: [],
+        doormatFindings: [],
+      };
+      section.doormatCount += 1;
+      sections.set(summary.sectionIndex, section);
+    }
+    for (const finding of this.findings()) {
+      const section = sections.get(finding.sectionIndex) ?? {
+        sectionIndex: finding.sectionIndex,
+        sectionTitle: finding.sectionTitle,
+        doormatCount: 0,
+        sectionFindings: [],
+        doormatFindings: [],
+      };
+      if (finding.rowType === 'section') section.sectionFindings.push(finding);
+      else section.doormatFindings.push(finding);
+      sections.set(finding.sectionIndex, section);
+    }
+    return [...sections.values()].sort((left, right) => left.sectionIndex - right.sectionIndex);
+  });
 
   constructor() {
     effect(() => {
@@ -129,6 +167,27 @@ export class DoormatsComponent {
     }
   }
 
+  protected async onIncludeToggle(finding: DoormatFinding, include: boolean): Promise<void> {
+    if (finding.severity === 'OK' || this.savingIncludes()) return;
+    const previousIssues = this.issues();
+    const updatedIssues = previousIssues.map((issue) =>
+      issue === finding || (!!finding.translationId && issue.translationId === finding.translationId) ? { ...issue, include } : issue,
+    );
+    this.issues.set(updatedIssues);
+    this.savingIncludes.set(true);
+    this.error.set(null);
+    this.emitState();
+    try {
+      await this.doormatAnalysisService.updateIssues(this.pagePath(), updatedIssues);
+    } catch (error) {
+      this.issues.set(previousIssues);
+      this.error.set(error instanceof Error ? error.message : this.translate.instant('problems.doormats.saveError'));
+    } finally {
+      this.savingIncludes.set(false);
+      this.emitState();
+    }
+  }
+
   protected issueLabel(finding: DoormatFinding): string {
     const key = getDoormatIssueI18nKey(finding.issueId);
     return key ? this.translate.instant(key) : finding.issue || finding.issueId;
@@ -149,6 +208,26 @@ export class DoormatsComponent {
     if (finding.rowType === 'section') return finding.sectionTitle;
     const summary = this.analysis()?.summaries.find((item) => item.index === finding.doormatIndex);
     return summary?.linkText || summary?.href || finding.sectionTitle;
+  }
+
+  protected doormatNumber(finding: DoormatFinding): number | null {
+    if (finding.rowType !== 'doormat') return null;
+    if (finding.sectionItemIndex) return finding.sectionItemIndex;
+    return this.analysis()?.summaries.find((item) => item.index === finding.doormatIndex)?.sectionItemIndex ?? null;
+  }
+
+  protected destinationMeta(finding: DoormatFinding): string {
+    if (finding.rowType !== 'doormat') return '';
+    const parts: string[] = [];
+    if (finding.destinationIsChild) parts.push(this.translate.instant('problems.doormats.destinationMeta.child'));
+    parts.push(
+      finding.destinationVisits !== undefined
+        ? this.translate.instant('problems.doormats.destinationMeta.visits', {
+            count: new Intl.NumberFormat(this.translate.currentLang() || 'en-CA').format(finding.destinationVisits),
+          })
+        : this.translate.instant('problems.doormats.destinationMeta.noViews'),
+    );
+    return parts.join(', ');
   }
 
   protected evidence(finding: DoormatFinding): string {

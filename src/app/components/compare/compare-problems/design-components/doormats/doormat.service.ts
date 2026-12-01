@@ -35,10 +35,11 @@ export class DoormatService {
     if (!doc) return null;
 
     const summaries = this.extractSummaries(doc);
+    const language = this.detectPageLanguage(doc);
     return {
-      language: this.detectPageLanguage(doc),
+      language,
       summaries,
-      findings: this.findDeterministicIssues(summaries, doc),
+      findings: this.findDeterministicIssues(summaries, doc, language),
       hasLegacyTemplate: summaries.some((summary) => summary.template === 'legacy'),
     };
   }
@@ -129,7 +130,7 @@ export class DoormatService {
     return ['services et information', 'services et renseignements', 'impôt', 'impôts', 'renseignements', 'déclaration'].some((value) => text.includes(value)) ? 'fr' : 'en';
   }
 
-  findDeterministicIssues(summaries: DoormatSummary[], doc?: Document): DoormatFinding[] {
+  findDeterministicIssues(summaries: DoormatSummary[], doc?: Document, pageLanguage: DoormatPageLanguage = doc ? this.detectPageLanguage(doc) : 'en'): DoormatFinding[] {
     const findings: DoormatFinding[] = [];
     const addDoormatFinding = (
       summary: DoormatSummary,
@@ -227,7 +228,7 @@ export class DoormatService {
         addDoormatFinding(descriptionsWithPunctuation[0], 'description-trailing-punctuation', 'Low');
       }
 
-      findings.push(...this.buildLengthFindings(sectionSummaries, first));
+      findings.push(...this.buildLengthFindings(sectionSummaries, first, pageLanguage));
       const repeatedOpening = this.buildRepeatedOpeningFinding(sectionSummaries, first);
       if (repeatedOpening) findings.push(repeatedOpening);
     }
@@ -235,7 +236,7 @@ export class DoormatService {
     return findings;
   }
 
-  private buildLengthFindings(sectionSummaries: DoormatSummary[], first: DoormatSummary): DoormatFinding[] {
+  private buildLengthFindings(sectionSummaries: DoormatSummary[], first: DoormatSummary, pageLanguage: DoormatPageLanguage): DoormatFinding[] {
     const findings: DoormatFinding[] = [];
     const configurations: {
       issueId: 'link-name-too-long' | 'description-too-long';
@@ -272,26 +273,56 @@ export class DoormatService {
         affectedDoormatIndexes: affected.map((summary) => summary.index),
         sectionIndex: first.sectionIndex,
         sectionTitle: first.sectionTitle,
-        evidenceParams: {
-          metrics: affected
-            .map((summary) => {
-              const currentCount = configuration.issueId === 'link-name-too-long' ? summary.linkTextCharacterCount : summary.descriptionCharacterCount;
-              const oppositeCount =
-                configuration.issueId === 'link-name-too-long'
-                  ? summary.oppositeLanguageLinkTextCharacterCount
-                  : summary.oppositeLanguageDescriptionCharacterCount;
-              const currentLanguage = summary.oppositeLanguage === 'en' ? 'FR' : 'EN';
-              const bilingualMetric = typeof oppositeCount === 'number' ? `${currentLanguage} ${currentCount}, ${summary.oppositeLanguage?.toUpperCase()} ${oppositeCount}` : `${currentCount}`;
-              return `${summary.sectionItemIndex}: ${bilingualMetric}`;
-            })
-            .join(', '),
-          limit: configuration.limit,
-        },
+        evidenceItems: affected
+          .slice()
+          .sort((left, right) => left.sectionItemIndex - right.sectionItemIndex)
+          .map((summary) => this.buildLengthEvidenceItem(summary, configuration.issueId, configuration.limit, pageLanguage)),
         source: 'deterministic',
         include: true,
       });
     }
     return findings;
+  }
+
+  private buildLengthEvidenceItem(
+    summary: DoormatSummary,
+    issueId: 'link-name-too-long' | 'description-too-long',
+    limit: number,
+    pageLanguage: DoormatPageLanguage,
+  ): NonNullable<DoormatFinding['evidenceItems']>[number] {
+    const currentCount = issueId === 'link-name-too-long' ? summary.linkTextCharacterCount : summary.descriptionCharacterCount;
+    const oppositeCount = issueId === 'link-name-too-long' ? summary.oppositeLanguageLinkTextCharacterCount : summary.oppositeLanguageDescriptionCharacterCount;
+    const formatMetric = (language: DoormatPageLanguage, count: number, showLanguage: boolean): string => {
+      const value = issueId === 'link-name-too-long' ? `${count}/${limit}` : `${count}`;
+      return showLanguage ? `${language.toUpperCase()} ${value}` : value;
+    };
+    const bilingual = typeof oppositeCount === 'number' && !!summary.oppositeLanguage;
+    const metricParts: NonNullable<DoormatFinding['evidenceItems']>[number]['metricParts'] = [
+      {
+        metric: formatMetric(pageLanguage, currentCount, bilingual),
+        severity: this.getLengthMetricSeverity(currentCount, issueId, limit),
+      },
+    ];
+    if (bilingual) {
+      metricParts.push({
+        metric: formatMetric(summary.oppositeLanguage!, oppositeCount, true),
+        severity: this.getLengthMetricSeverity(oppositeCount, issueId, limit),
+      });
+    }
+    const severity = metricParts.reduce<DoormatFinding['severity']>(
+      (highest, part) => (this.severityRank(part.severity) > this.severityRank(highest) ? part.severity : highest),
+      'OK',
+    );
+    return { doormatIndex: summary.sectionItemIndex || summary.index, metricParts, severity };
+  }
+
+  private getLengthMetricSeverity(count: number, issueId: 'link-name-too-long' | 'description-too-long', limit: number): DoormatFinding['severity'] {
+    if (count <= limit) return 'OK';
+    const lowMaximum = limit + (issueId === 'link-name-too-long' ? 15 : 10);
+    const mediumMaximum = limit + (issueId === 'link-name-too-long' ? 30 : 20);
+    if (count <= lowMaximum) return 'Low';
+    if (count <= mediumMaximum) return 'Medium';
+    return 'High';
   }
 
   private buildRepeatedOpeningFinding(sectionSummaries: DoormatSummary[], first: DoormatSummary): DoormatFinding | null {
@@ -377,7 +408,7 @@ export class DoormatService {
   }
 
   private severityRank(severity: DoormatFinding['severity']): number {
-    return severity === 'High' ? 3 : severity === 'Medium' ? 2 : 1;
+    return severity === 'High' ? 3 : severity === 'Medium' ? 2 : severity === 'Low' ? 1 : 0;
   }
 
   private getCandidates(doc: Document): DoormatCandidate[] {

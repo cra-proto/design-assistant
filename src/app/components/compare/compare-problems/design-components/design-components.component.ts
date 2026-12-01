@@ -103,6 +103,7 @@ export class DesignComponentsComponent {
   });
   private previouslyHadAlertIssues = false;
   private autoExpandedReportKey = '';
+  private autoExpandedDoormatReportKey = '';
   private selectionSourceHtml = '';
   private doormatStateSourceKey = '';
 
@@ -112,9 +113,9 @@ export class DesignComponentsComponent {
       const sourceHtml = this.sourceHtml();
       const pagePath = this.compareService.selectedPage();
       const doormatStateSourceKey = `${pagePath}\u0000${sourceHtml}`;
+      const cachedDoormats = pagePath ? this.doormatAnalysisService.getRetainedAnalysis(sourceHtml, pagePath) : null;
       if (this.doormatStateSourceKey !== doormatStateSourceKey) {
         this.doormatStateSourceKey = doormatStateSourceKey;
-        const cachedDoormats = pagePath ? this.doormatAnalysisService.getRetainedAnalysis(sourceHtml, pagePath) : null;
         this.doormatState.set({
           findings: cachedDoormats?.issues ?? [],
           loading: false,
@@ -122,6 +123,15 @@ export class DesignComponentsComponent {
           hasAnalysis: cachedDoormats !== null,
           isCurrent: cachedDoormats?.isCurrent ?? false,
         });
+      }
+      if (cachedDoormats) {
+        const reportKey = `${pagePath}\u0000${cachedDoormats.analyzedAt}`;
+        if (reportKey !== this.autoExpandedDoormatReportKey) {
+          this.autoExpandedDoormatReportKey = reportKey;
+          this.expandedRows = { ...this.expandedRows, doormats: true };
+        }
+      } else {
+        this.autoExpandedDoormatReportKey = '';
       }
       const cachedAnalysis = sourceHtml && pagePath ? this.alertService.getRetainedAnalysis(sourceHtml, pagePath) : null;
       if (cachedAnalysis) {

@@ -153,6 +153,7 @@ export interface DoormatIssueData {
   severity: 'High' | 'Medium' | 'Low' | 'OK';
   rowType: 'section' | 'doormat';
   doormatIndex?: number;
+  sectionItemIndex?: number;
   affectedDoormatIndexes: number[];
   sectionIndex: number;
   sectionTitle: string;
@@ -160,8 +161,22 @@ export interface DoormatIssueData {
   evidence?: string;
   recommendation?: string;
   evidenceParams?: Record<string, string | number>;
+  evidenceItems?: DoormatEvidenceItem[];
+  destinationIsChild?: boolean;
+  destinationVisits?: number;
   source: 'deterministic' | 'model-derived' | 'model';
   include: boolean;
+}
+
+export interface DoormatEvidenceItem {
+  doormatIndex: number;
+  metricParts: DoormatEvidenceMetricPart[];
+  severity: 'High' | 'Medium' | 'Low' | 'OK';
+}
+
+export interface DoormatEvidenceMetricPart {
+  metric: string;
+  severity: 'High' | 'Medium' | 'Low' | 'OK';
 }
 
 export interface DoormatIssueTranslationData {
