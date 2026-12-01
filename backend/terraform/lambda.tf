@@ -485,3 +485,241 @@ resource "aws_iam_role_policy" "lambda_s3_policy" {
     ]
   })
 }
+
+# -------------------------------------------------------------------------------------
+# Referring link & page DB: scheduled sitemap sync & SQS crawl worker to run in backend
+# -------------------------------------------------------------------------------------
+
+# Crawl queue with a dead-letter queue for pages that keep failing
+resource "aws_sqs_queue" "links_dlq" {
+  name                      = "${var.app_name}-${var.environment}-links-dlq"
+  message_retention_seconds = 1209600 # 14 days
+}
+
+resource "aws_sqs_queue" "links_crawl" {
+  name                       = "${var.app_name}-${var.environment}-links-crawl"
+  visibility_timeout_seconds = 360 # 6x the worker timeout, as AWS recommends for SQS triggers
+  message_retention_seconds  = 345600
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.links_dlq.arn
+    maxReceiveCount     = 3
+  })
+}
+
+# Permissions for the new tables and queue (the role is shared with the other Lambdas)
+resource "aws_iam_role_policy" "lambda_links_policy" {
+  name = "${var.app_name}-lambda-links-policy"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:PutItem",
+          "dynamodb:GetItem",
+          "dynamodb:UpdateItem",
+          "dynamodb:DeleteItem",
+          "dynamodb:BatchWriteItem",
+          "dynamodb:BatchGetItem",
+          "dynamodb:Query",
+          "dynamodb:Scan"
+        ]
+        Resource = [
+          aws_dynamodb_table.pages.arn,
+          "${aws_dynamodb_table.pages.arn}/index/*",
+          aws_dynamodb_table.links.arn,
+          "${aws_dynamodb_table.links.arn}/index/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "sqs:SendMessage",
+          "sqs:ReceiveMessage",
+          "sqs:DeleteMessage",
+          "sqs:GetQueueAttributes"
+        ]
+        Resource = aws_sqs_queue.links_crawl.arn
+      }
+    ]
+  })
+}
+
+# Sync Lambda: diffs the sitemap against the pages table and queues crawl jobs
+resource "aws_lambda_function" "links_sync" {
+  filename         = "${path.module}/../functions/links/lambda.zip"
+  function_name    = "${var.app_name}-${var.environment}-links-sync"
+  role             = aws_iam_role.lambda_role.arn
+  handler          = "sync.handler"
+  source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
+  runtime          = "nodejs22.x"
+  timeout          = 900
+  memory_size      = 512
+
+  environment {
+    variables = {
+      PAGES_TABLE  = aws_dynamodb_table.pages.name
+      LINKS_TABLE  = aws_dynamodb_table.links.name
+      QUEUE_URL    = aws_sqs_queue.links_crawl.url
+      SITEMAP_URLS = var.links_sitemap_urls
+      MAX_UNPUBLISH_RATIO = "0.1"
+      MAX_CRAWL_JOBS = "5000" # TODO: Review costs before increasing this further
+    }
+  }
+}
+
+# Crawl worker: fetches one page, extracts hreflang pair and links, writes to DynamoDB
+resource "aws_lambda_function" "links_crawl" {
+  filename         = "${path.module}/../functions/links/lambda.zip"
+  function_name    = "${var.app_name}-${var.environment}-links-crawl"
+  role             = aws_iam_role.lambda_role.arn
+  handler          = "crawl.handler"
+  source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
+  runtime          = "nodejs22.x"
+  timeout          = 60
+  memory_size      = 512
+
+  environment {
+    variables = {
+      PAGES_TABLE = aws_dynamodb_table.pages.name
+      LINKS_TABLE = aws_dynamodb_table.links.name
+    }
+  }
+}
+
+resource "aws_lambda_event_source_mapping" "links_crawl" {
+  event_source_arn        = aws_sqs_queue.links_crawl.arn
+  function_name           = aws_lambda_function.links_crawl.arn
+  batch_size              = 5
+  function_response_types = ["ReportBatchItemFailures"]
+
+  # Caps parallel crawlers, which is what limits request rate to canada.ca
+  scaling_config {
+    maximum_concurrency = 2
+  }
+
+  depends_on = [aws_iam_role_policy.lambda_links_policy]
+}
+
+# Schedule: daily at 07:00 UTC
+resource "aws_cloudwatch_event_rule" "links_sync" {
+  name                = "${var.app_name}-${var.environment}-links-sync"
+  schedule_expression = "cron(0 7 * * ? *)"
+}
+
+resource "aws_cloudwatch_event_target" "links_sync" {
+  rule = aws_cloudwatch_event_rule.links_sync.name
+  arn  = aws_lambda_function.links_sync.arn
+}
+
+resource "aws_lambda_permission" "links_sync_schedule" {
+  statement_id  = "AllowEventBridgeInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.links_sync.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.links_sync.arn
+}
+
+# -------------------------------------------------------------------------------------
+# Referring link & page DB: readonly lookups for front end
+# -------------------------------------------------------------------------------------
+
+# Dedicated read-only role, separate from the shared lambda_role
+resource "aws_iam_role" "links_api_role" {
+  name = "${var.app_name}-links-api-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Action = "sts:AssumeRole"
+      Effect = "Allow"
+      Principal = {
+        Service = "lambda.amazonaws.com"
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "links_api_basic_execution" {
+  role       = aws_iam_role.links_api_role.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_iam_role_policy" "links_api_policy" {
+  name = "${var.app_name}-links-api-policy"
+  role = aws_iam_role.links_api_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "dynamodb:GetItem",
+          "dynamodb:BatchGetItem",
+          "dynamodb:Query"
+        ]
+        Resource = [
+          aws_dynamodb_table.pages.arn,
+          "${aws_dynamodb_table.pages.arn}/index/*",
+          aws_dynamodb_table.links.arn,
+          "${aws_dynamodb_table.links.arn}/index/*",
+        ]
+      }
+    ]
+  })
+}
+
+resource "aws_lambda_function" "links_api" {
+  filename         = "${path.module}/../functions/links/lambda.zip"
+  function_name    = "${var.app_name}-${var.environment}-links-api"
+  role             = aws_iam_role.links_api_role.arn
+  handler          = "lookups.handler"
+  source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
+  runtime          = "nodejs22.x"
+  timeout          = 30
+  memory_size      = 512
+
+  environment {
+    variables = {
+      PAGES_TABLE = aws_dynamodb_table.pages.name
+      LINKS_TABLE = aws_dynamodb_table.links.name
+    }
+  }
+}
+
+# Lambda Function URL for the links API
+resource "aws_lambda_function_url" "links_api" {
+  function_name      = aws_lambda_function.links_api.function_name
+  authorization_type = "NONE"
+
+  cors {
+    allow_origins = var.allowed_origins
+    allow_methods = ["GET", "POST"]
+    allow_headers = ["content-type"]
+    max_age       = 86400
+  }
+}
+
+resource "aws_lambda_permission" "links_api_function_url" {
+  statement_id           = "AllowPublicFunctionURLInvoke"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.links_api.function_name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
+resource "aws_lambda_permission" "links_api_function_invoke" {
+  statement_id  = "AllowPublicInvokeFunction"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.links_api.function_name
+  principal     = "*"
+}
+
+output "links_api_function_url" {
+  description = "Direct Lambda Function URL for link lookups"
+  value       = aws_lambda_function_url.links_api.function_url
+}
