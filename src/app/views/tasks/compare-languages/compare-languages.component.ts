@@ -28,6 +28,7 @@ import { ProjectStateService } from '../../../services/project-state.service';
 import { StyleCardService } from '../../../services/style-card.service';
 import { CompareService } from '../compare-versions/compare-versions.service';
 import { ReviewLanguagesService } from './compare-languages.service';
+import { CompareLinksService, LinkRow } from './compare-links/compare-links.service';
 import { alignNumbers, extractNumbers, NumberRow } from './compare-numbers/compare-numbers.service';
 
 import { generateUrl } from '../../../utilities/html/link.util';
@@ -39,7 +40,6 @@ import { DataVersion, TreeNodeData } from '../../../common/data.model';
 import { environment } from '../../../../environments/environment';
 import { compareHidden, HiddenRow } from './compare-hidden/compare-hidden';
 import { compareHTML, CountRow } from './compare-html/compare-html';
-import { CompareLinksService, LinkRow } from './compare-links/compare-links';
 
 export interface DataMismatch {
   label: string;
@@ -101,6 +101,7 @@ export class CompareLanguagesComponent {
   protected readonly isProd = environment.production;
 
   AidaLinks = AidaLinks;
+  protected generateUrl = generateUrl;
 
   /** Signals for data comparison */
   protected readonly selectedNode = signal<TreeNode<TreeNodeData> | undefined>(undefined);
@@ -119,6 +120,7 @@ export class CompareLanguagesComponent {
 
   /** Signal for links comparison: an extract of all links and link text */
   protected readonly linkRows = signal<LinkRow[]>([]);
+  protected readonly linkLoading = signal<boolean>(false);
 
   /** Signals for AI summary: cleaned up HTML strings*/
   protected readonly aiEnglish = signal<string>('');
@@ -130,6 +132,9 @@ export class CompareLanguagesComponent {
 
   /** Signal is true if page cannot be fetched from source */
   protected readonly is404 = signal<boolean>(false);
+
+  /** Signal is true while content is loading */
+  protected readonly isLoading = signal<boolean>(false);
 
   resetSignals() {
     this.selectedNode.set(undefined);
@@ -144,6 +149,7 @@ export class CompareLanguagesComponent {
     this.numberRows.set([]);
 
     this.linkRows.set([]);
+    this.linkLoading.set(false);
 
     this.aiEnglish.set('');
     this.aiFrench.set('');
@@ -152,6 +158,7 @@ export class CompareLanguagesComponent {
     this.iframeFrench.set(undefined);
 
     this.is404.set(false);
+    this.isLoading.set(false);
   }
 
   /** Computed problems */
@@ -258,6 +265,7 @@ export class CompareLanguagesComponent {
   /** Fxn for all other comparisons: HTML element counts, numbers comparison, AI html, and iFrame html */
   async setHTML(urlEN: string, urlFR: string, isStale: () => boolean) {
     try {
+      this.linkLoading.set(true);
       const htmlEN = await this.fetchService.fetchContent(urlEN, 'both');
       const htmlFR = await this.fetchService.fetchContent(urlFR, 'both');
 
@@ -270,7 +278,6 @@ export class CompareLanguagesComponent {
       const htmlComparison = compareHTML(htmlEN, htmlFR);
       const hiddenComparison = compareHidden(htmlEN, htmlFR);
       const numberComparison = alignNumbers(extractNumbers(htmlEN, 'en'), extractNumbers(htmlFR, 'fr'));
-      const linkComparison = await this.compareLinksService.getLinkRows(htmlEN, htmlFR);
 
       const srcEN = this.toSrcdoc(htmlEN);
       const srcFR = this.toSrcdoc(htmlFR);
@@ -279,14 +286,24 @@ export class CompareLanguagesComponent {
       this.htmlRows.set(htmlComparison);
       this.hiddenRows.set(hiddenComparison);
       this.numberRows.set(numberComparison);
-      this.linkRows.set(linkComparison);
+
       this.aiEnglish.set(this.toPromptHtml(htmlEN));
       this.aiFrench.set(this.toPromptHtml(htmlFR));
       this.iframeEnglish.set(srcEN);
       this.iframeFrench.set(srcFR);
+
+      this.isLoading.set(false);
+
+      //Keep this at the end so other tabs finish updating while waiting for link data
+      const linkComparison = await this.compareLinksService.getLinkRows(htmlEN, htmlFR);
+      if (isStale()) return;
+      this.linkRows.set(linkComparison);
     } catch (error) {
       console.error('Error fetching content', error);
       this.is404.set(true);
+    } finally {
+      this.isLoading.set(false);
+      this.linkLoading.set(false);
     }
   }
 
@@ -348,10 +365,10 @@ export class CompareLanguagesComponent {
         count: dataCounts.live,
         detail: `${dataCounts.base} / ${dataCounts.proto} / ${dataCounts.live}`,
       },
-      { tab: '1', template: this.html(), icon: 'code', label: 'languages.htmlStructure.tab', state: countState(htmlCount), count: htmlCount },
-      { tab: '2', template: this.hidden(), icon: 'visibility_off', label: 'languages.hidden.tab', state: countState(hiddenCount), count: hiddenCount },
-      { tab: '3', template: this.numbers(), icon: 'numbers', label: 'languages.numbers.tab', state: countState(numberCount), count: numberCount },
-      { tab: '4', template: this.links(), icon: 'link', label: 'languages.links.tab', state: countState(linkCount), count: linkCount, hideInProd: true },
+      { tab: '1', template: this.html(), icon: 'code', label: 'languages.htmlStructure.tab', state: this.isLoading() ? 'loading' : countState(htmlCount), count: htmlCount },
+      { tab: '2', template: this.hidden(), icon: 'visibility_off', label: 'languages.hidden.tab', state: this.isLoading() ? 'loading' : countState(hiddenCount), count: hiddenCount },
+      { tab: '3', template: this.numbers(), icon: 'numbers', label: 'languages.numbers.tab', state: this.isLoading() ? 'loading' : countState(numberCount), count: numberCount },
+      { tab: '4', template: this.links(), icon: 'link', label: 'languages.links.tab', state: this.linkLoading() ? 'loading' : countState(linkCount), count: linkCount },
       { tab: '5', template: this.ai(), icon: 'auto_awesome', label: 'languages.aiSummary.tab', state: aiState, count: ai.result },
     ];
   });

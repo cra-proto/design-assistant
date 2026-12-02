@@ -37,32 +37,46 @@
               <div class="flex align-items-center gap-2">
                 <span class="material-icons-outlined">code</span>
                 {{ 'languages.htmlStructure.tab' | translate }}
-                <p-badge [severity]="htmlProblems() === 0 ? 'success' : 'danger'" [value]="htmlProblems()" />
+                @if (isLoading()) {
+                  <i class="pi pi-spin pi-spinner text-primary text-lg"></i>
+                } @else {
+                  <p-badge [severity]="htmlProblems() === 0 ? 'success' : 'danger'" [value]="htmlProblems()" />
+                }
               </div>
             </p-tab>
             <p-tab value="2">
               <div class="flex align-items-center gap-2">
                 <span class="material-icons-outlined">visibility_off</span>
                 {{ 'languages.hidden.tab' | translate }}
-                <p-badge [severity]="hiddenProblems() === 0 ? 'success' : 'danger'" [value]="hiddenProblems()" />
+                @if (isLoading()) {
+                  <i class="pi pi-spin pi-spinner text-primary text-lg"></i>
+                } @else {
+                  <p-badge [severity]="hiddenProblems() === 0 ? 'success' : 'danger'" [value]="hiddenProblems()" />
+                }
               </div>
             </p-tab>
             <p-tab value="3">
               <div class="flex align-items-center gap-2">
                 <span class="material-icons-outlined">numbers</span>
                 {{ 'languages.numbers.tab' | translate }}
-                <p-badge [severity]="numberProblems() === 0 ? 'success' : 'danger'" [value]="numberProblems()" />
+                @if (isLoading()) {
+                  <i class="pi pi-spin pi-spinner text-primary text-lg"></i>
+                } @else {
+                  <p-badge [severity]="numberProblems() === 0 ? 'success' : 'danger'" [value]="numberProblems()" />
+                }
               </div>
             </p-tab>
-            @if (!isProd) {
-              <p-tab value="4">
-                <div class="flex align-items-center gap-2">
-                  <span class="material-icons-outlined">link</span>
-                  <span class="text-red">{{ 'languages.links.tab' | translate }}</span>
+            <p-tab value="4">
+              <div class="flex align-items-center gap-2">
+                <span class="material-icons-outlined">link</span>
+                <span>{{ 'languages.links.tab' | translate }}</span>
+                @if (linkLoading()) {
+                  <i class="pi pi-spin pi-spinner text-primary text-lg"></i>
+                } @else {
                   <p-badge [severity]="linkProblems() === 0 ? 'success' : 'danger'" [value]="linkProblems()" />
-                </div>
-              </p-tab>
-            }
+                }
+              </div>
+            </p-tab>
             <p-tab value="5">
               <div class="flex align-items-center gap-2">
                 <span class="material-icons-outlined">auto_awesome</span>
@@ -82,6 +96,9 @@
               <div class="flex align-items-center gap-2">
                 <span class="material-icons-outlined">compare</span>
                 {{ 'languages.webView.tab' | translate }}
+                @if (isLoading()) {
+                  <i class="pi pi-spin pi-spinner text-primary text-lg"></i>
+                }
               </div>
             </p-tab>
           </p-tablist>
@@ -205,7 +222,7 @@
 </ng-template>
 
 <ng-template #links>
-  <aida-compare-links [is404]="is404()" [linkRows]="linkRows()" />
+  <aida-compare-links [is404]="is404()" [linkRows]="linkRows()" [selectedPage]="{ en: generateUrl(selectedNode()?.data?.path?.en ?? ''), fr: generateUrl(selectedNode()?.data?.path?.fr ?? '') }" />
 </ng-template>
 
 <ng-template #ai>

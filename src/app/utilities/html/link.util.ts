@@ -102,3 +102,9 @@ export function getUrlLang(url: string): 'en' | 'fr' | null {
   else if (url.includes('/fr/') || url.endsWith('fr.html') || url.startsWith('fr/')) return 'fr';
   else return null;
 }
+
+/** Encodes a string of text to be highlighted on the destingation page */
+export function buildHighlightUrl(url: string, text: string): string {
+  const encoded = encodeURIComponent(text).replace(/-/g, '%2D');
+  return `${url}#:~:text=${encoded}`;
+}
