@@ -72,6 +72,7 @@
 	"aiPrompt.page.plainLanguage": "Langage clair et simple",
 	"aiPrompt.page.tense": "Temps de verbe",
 	"aiPrompt.problem.alertsProblems": "Problèmes liés aux alertes",
+	"aiPrompt.problem.doormatIssues": "Problèmes liés aux tuiles de navigation",
 	"aiPrompt.problems._description": "Ces requêtes servent à cerner les problèmes de contenu afin de fournir plus de contexte aux autres demandes.",
 	"aiPrompt.problems._title": "Problèmes",
 	"aiPrompt.role.accessibilityExpert": "Expert en accessibilité",

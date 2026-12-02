@@ -15,7 +15,8 @@ import { hashString } from '../../../../../utilities/html/hash.util';
 
 import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.config';
 import { DoormatIssuesReport, DoormatIssueTranslationData } from '../../../../../common/data.model';
-import { ChatMessage } from '../../../../../common/prompts/prompt.model';
+import { ProblemPrompts } from '../../../../../common/prompts/problems.prompts';
+import { ChatMessage, ProblemPromptKey } from '../../../../../common/prompts/prompt.model';
 import { DoormatAnalysis, DoormatFinding, DoormatSeverity, DoormatSummary, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
 
 interface DoormatTaxonomyCategory {
@@ -33,9 +34,7 @@ interface DoormatTaxonomy {
 }
 
 interface LoadedDoormatIssueAssets {
-  skill: string;
   taxonomy: DoormatTaxonomy;
-  schema: unknown;
 }
 
 interface DestinationContext {
@@ -189,12 +188,13 @@ export class DoormatAnalysisService {
 
     const assets = await this.loadAssets();
     const payload = await this.buildPayload(localAnalysis, pageUrl);
+    const prompt = ProblemPrompts[ProblemPromptKey.DoormatIssues];
     const systemPrompt = [
-      assets.skill,
+      prompt.task,
       '## Authoritative issue taxonomy',
       JSON.stringify(assets.taxonomy),
       '## Required output schema',
-      JSON.stringify(assets.schema),
+      prompt.jsonSchema ?? '{}',
       '## Runtime issue ownership',
       `These issues are calculated locally. Do not return them in section_issues or doormat issues: ${[...LOCALLY_DERIVED_ISSUE_IDS].join(', ')}. Continue returning all required classifications and assessments used to derive them.`,
       '## Report language',
@@ -334,11 +334,7 @@ export class DoormatAnalysisService {
   }
 
   private async loadAssets(): Promise<LoadedDoormatIssueAssets> {
-    this.assetsPromise ??= Promise.all([
-      firstValueFrom(this.http.get('skills/topic-doormats/issues/SKILL.md', { responseType: 'text' })),
-      firstValueFrom(this.http.get<DoormatTaxonomy>('skills/topic-doormats/issues/references/issue-taxonomy.json')),
-      firstValueFrom(this.http.get<unknown>('skills/topic-doormats/issues/assets/issues-output-schema.json')),
-    ]).then(([skill, taxonomy, schema]) => ({ skill, taxonomy, schema }));
+    this.assetsPromise ??= firstValueFrom(this.http.get<DoormatTaxonomy>('skills/topic-doormats/issues/references/issue-taxonomy.json')).then((taxonomy) => ({ taxonomy }));
     return this.assetsPromise;
   }
 

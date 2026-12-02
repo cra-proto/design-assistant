@@ -72,6 +72,7 @@
 	"aiPrompt.page.plainLanguage": "Plain language",
 	"aiPrompt.page.tense": "Tense",
 	"aiPrompt.problem.alertsProblems": "Alerts problems",
+	"aiPrompt.problem.doormatIssues": "Topic doormat issues",
 	"aiPrompt.problems._description": "These prompts are used to identify problems with content in order to provide more context to other requests.",
 	"aiPrompt.problems._title": "Problems",
 	"aiPrompt.role.accessibilityExpert": "Accessibility expert",

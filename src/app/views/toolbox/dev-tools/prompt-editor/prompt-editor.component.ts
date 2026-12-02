@@ -450,6 +450,10 @@ export class PromptEditorComponent {
         },
       ],
     },
+    {
+      label: 'aiPrompt.page.doormats',
+      items: this.problemPrompts.filter((prompt) => prompt.enumKey === 'DoormatIssues'),
+    },
     { label: 'aiPrompt.tools._title', items: this.inventoryPrompts },
     { label: 'aiPrompt.skills._title', items: this.skillPrompts },
     { label: 'aiPrompt.page._title', items: this.pagePrompts.filter((prompt) => prompt.enumKey !== 'AlertRewrite') },
@@ -464,6 +468,10 @@ export class PromptEditorComponent {
     return !!selected && this.isAlertRewriteExamples(selected);
   });
   protected readonly selectedPromptIsAlertProblems = computed(() => this.selectedPrompt()?.enumKey === 'AlertsProblems');
+
+  protected isLongProblemPrompt(enumKey: string): boolean {
+    return enumKey === 'AlertsProblems' || enumKey === 'DoormatIssues';
+  }
   protected readonly selectedPromptIsSkill = computed(() => {
     const selected = this.selectedPrompt();
     return !!selected && this.isSkillEntry(selected);
