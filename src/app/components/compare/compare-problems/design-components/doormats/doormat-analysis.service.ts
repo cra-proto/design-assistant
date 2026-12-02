@@ -49,6 +49,12 @@ interface DestinationContext {
   elements: { id: string; type: 'intro' | 'h2' | 'doormat'; text: string }[];
 }
 
+export interface DoormatRewriteContext {
+  language: DoormatAnalysis['language'];
+  summaries: DoormatSummary[];
+  doormats: Record<string, unknown>[];
+}
+
 interface DoormatResponseValidation {
   valid: boolean;
   errors: string[];
@@ -91,6 +97,7 @@ export class DoormatAnalysisService {
   private readonly doormatService = inject(DoormatService);
   private readonly translate = inject(TranslateService);
   private assetsPromise?: Promise<LoadedDoormatIssueAssets>;
+  private readonly destinationContextCache = new Map<string, Promise<DestinationContext>>();
   private readonly translationRunIds = new Map<string, number>();
   private readonly frenchTranslationStates = signal<Record<string, { runId: number; status: DoormatFrenchTranslationStatus }>>({});
   private readonly destinationStopWords = new Set([
@@ -279,6 +286,26 @@ export class DoormatAnalysisService {
     };
   }
 
+  getSelectedIssues(sourceHtml: string, pagePath: string): DoormatFinding[] {
+    const report = this.getRetainedAnalysis(sourceHtml, pagePath);
+    if (!report?.isCurrent) return [];
+    return this.cloneFindings(report.issues.filter((issue) => issue.include && issue.severity !== 'OK'));
+  }
+
+  async buildRewriteContext(sourceHtml: string, pageUrl?: string): Promise<DoormatRewriteContext | null> {
+    const analysis = this.doormatService.analyze(sourceHtml);
+    if (!analysis?.summaries.length) return null;
+    const payload = await this.buildPayload(analysis, pageUrl);
+    const doormats = Array.isArray(payload['doormats'])
+      ? payload['doormats'].filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
+      : [];
+    return {
+      language: analysis.language,
+      summaries: analysis.summaries,
+      doormats,
+    };
+  }
+
   getFrenchTranslationStatus(pagePath: string): DoormatFrenchTranslationStatus {
     return this.frenchTranslationStates()[pagePath]?.status ?? 'idle';
   }
@@ -339,7 +366,6 @@ export class DoormatAnalysisService {
   }
 
   private async buildPayload(analysis: DoormatAnalysis, pageUrl?: string): Promise<Record<string, unknown>> {
-    const contextByUrl = new Map<string, Promise<DestinationContext>>();
     const doormats = await Promise.all(
       analysis.summaries.map(async (summary) => {
         const resolvedUrl = this.resolveDestinationUrl(summary.href, pageUrl);
@@ -351,10 +377,10 @@ export class DoormatAnalysisService {
           elements: [],
         };
         if (resolvedUrl) {
-          let contextPromise = contextByUrl.get(resolvedUrl);
+          let contextPromise = this.destinationContextCache.get(resolvedUrl);
           if (!contextPromise) {
             contextPromise = this.fetchDestinationContext(resolvedUrl);
-            contextByUrl.set(resolvedUrl, contextPromise);
+            this.destinationContextCache.set(resolvedUrl, contextPromise);
           }
           destinationContext = await contextPromise;
         }

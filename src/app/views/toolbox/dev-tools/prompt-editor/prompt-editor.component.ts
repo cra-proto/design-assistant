@@ -470,7 +470,7 @@ export class PromptEditorComponent {
   protected readonly selectedPromptIsAlertProblems = computed(() => this.selectedPrompt()?.enumKey === 'AlertsProblems');
 
   protected isLongProblemPrompt(enumKey: string): boolean {
-    return enumKey === 'AlertsProblems' || enumKey === 'DoormatIssues';
+    return enumKey === 'AlertsProblems' || enumKey === 'DoormatIssues' || enumKey === 'Doormats';
   }
   protected readonly selectedPromptIsSkill = computed(() => {
     const selected = this.selectedPrompt();
