@@ -19,47 +19,79 @@
   <p-table [value]="visibleRows()" scrollable scrollHeight="30rem" size="small" stripedRows>
     <ng-template #header>
       <tr>
-        <th class="w-5">{{ 'common.language.english' | translate }}</th>
-        <th class="w-5">{{ 'common.language.french' | translate }}</th>
+        <th class="w-5">{{ 'common.language.englishPage' | translate }}</th>
+        <th class="w-5">{{ 'common.language.frenchPage' | translate }}</th>
         <th class="w-2">{{ 'common.status' | translate }}</th>
       </tr>
     </ng-template>
     <ng-template #body let-row>
       <tr [class]="row.status === 'mismatch' ? 'bg-red' : row.status === 'unknown' ? 'bg-yellow' : null">
-        <td>
+        <td [class.vertical-align-top]="row.en">
           @if (row.en) {
             <div>
               <span class="font-bold">{{ 'languages.links.label.linkText' | translate }}</span>
-              {{ row.en.label }}
+              <a [href]="buildHighlightUrl(selectedPage().en, row.en.label)" target="_blank">{{ row.en.label }}</a>
             </div>
+
             <div>
-              <span class="font-bold">{{ 'languages.links.label.link' | translate }}</span>
-              <span class="text-sm">{{ row.en.url }}</span>
+              <span class="font-bold">{{ 'languages.links.label.linkUrl' | translate }}</span>
+              <a [href]="row.en.url" target="_blank">{{ row.en.url }}</a>
             </div>
-            @if (row.status === 'mismatch' && row.expectedFr) {
+
+            @if (row.linkStatusEn) {
               <div>
+                <span class="font-bold">{{ 'languages.links.label.linkStatus' | translate }}</span>
+                <p-tag
+                  [rounded]="true"
+                  [severity]="row.linkStatusEn === '404' ? 'danger' : row.linkStatusEn === 'redirect' ? 'warn' : 'success'"
+                  [value]="'languages.links.status.' + row.linkStatusEn | translate"
+                  class="ml-2"
+                />
+              </div>
+            }
+            @if (row.status === 'mismatch' && (row.expectedEn || row.expectedFr)) {
+              <div class="mt-3">
                 <span class="font-bold">{{ 'languages.links.label.frEquivalent' | translate }}</span>
-                <span class="text-sm">{{ row.expectedFr }}</span>
+                @if (row.expectedFr) {
+                  <a [href]="row.expectedFr" [innerHTML]="row.highlightedFr" target="_blank"></a>
+                } @else {
+                  {{ 'languages.links.notIndexed' | translate }}
+                }
               </div>
             }
           } @else {
             <i class="pi pi-minus text-xl"></i>
           }
         </td>
-        <td>
+        <td [class.vertical-align-top]="row.fr">
           @if (row.fr) {
             <div>
               <span class="font-bold">{{ 'languages.links.label.linkText' | translate }}</span>
-              {{ row.fr.label }}
+              <a [href]="buildHighlightUrl(selectedPage().fr, row.fr.label)" target="_blank">{{ row.fr.label }}</a>
             </div>
             <div>
-              <span class="font-bold">{{ 'languages.links.label.link' | translate }}</span>
-              <span class="text-sm">{{ row.fr.url }}</span>
+              <span class="font-bold">{{ 'languages.links.label.linkUrl' | translate }}</span>
+              <a [href]="row.fr.url" target="_blank">{{ row.fr.url }}</a>
             </div>
-            @if (row.status === 'mismatch' && row.expectedEn) {
+            @if (row.linkStatusFr) {
               <div>
+                <span class="font-bold">{{ 'languages.links.label.linkStatus' | translate }}</span>
+                <p-tag
+                  [rounded]="true"
+                  [severity]="row.linkStatusFr === '404' ? 'danger' : row.linkStatusFr === 'redirect' ? 'warn' : 'success'"
+                  [value]="'languages.links.status.' + row.linkStatusFr | translate"
+                  class="ml-2"
+                />
+              </div>
+            }
+            @if (row.status === 'mismatch' && (row.expectedEn || row.expectedFr)) {
+              <div class="mt-3">
                 <span class="font-bold">{{ 'languages.links.label.enEquivalent' | translate }}</span>
-                <span class="text-sm">{{ row.expectedEn }}</span>
+                @if (row.expectedEn) {
+                  <a [href]="row.expectedEn" [innerHTML]="row.highlightedEn" target="_blank"></a>
+                } @else {
+                  {{ 'languages.links.notIndexed' | translate }}
+                }
               </div>
             }
           } @else {
