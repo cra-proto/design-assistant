@@ -225,7 +225,25 @@ export class DoormatRewriteOrchestratorService {
 
   private toDestinationPayload(summary: DoormatSummary | undefined, source: Record<string, unknown> | undefined): Record<string, unknown> | null {
     if (!summary) return null;
-    const destination = source?.['destinationContext'];
+    const context = this.asRecord(source?.['destinationContext']);
+    const destination = context
+      ? {
+          url: context['finalUrl'] || context['requestedUrl'],
+          requested_url: context['requestedUrl'],
+          http_status: context['httpStatus'],
+          title: context['pageTitle'],
+          h1: context['pageHeading'],
+          page_type: context['pageType'],
+          intro_paragraphs: context['introParagraphs'] ?? [],
+          h2_headings: context['sectionHeadings'] ?? [],
+          navigation_items: context['navigationItems'] ?? [],
+          label_evidence: context['labelEvidence'] ?? [],
+          main_html: context['mainHtml'] ?? '',
+          main_html_truncated: context['mainHtmlTruncated'] ?? false,
+          context_status: context['status'],
+          breadcrumb_parent_url: context['breadcrumbParentUrl'],
+        }
+      : undefined;
     return {
       index: summary.index,
       section_index: summary.sectionIndex,
@@ -237,6 +255,10 @@ export class DoormatRewriteOrchestratorService {
       labels: summary.labels,
       destination,
     };
+  }
+
+  private asRecord(value: unknown): Record<string, unknown> | null {
+    return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
   }
 
   private getRedirectReplacements(issues: DoormatIssueData[], summaries: DoormatSummary[]): Map<number, string> {

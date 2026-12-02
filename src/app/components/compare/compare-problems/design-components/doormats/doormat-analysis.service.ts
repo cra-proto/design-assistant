@@ -46,7 +46,13 @@ interface DestinationContext {
   pageType: 'content' | 'topic' | 'subway';
   pageTitle: string;
   pageHeading: string;
-  elements: { id: string; type: 'intro' | 'h2' | 'doormat'; text: string }[];
+  introParagraphs: string[];
+  sectionHeadings: string[];
+  navigationItems: { linkText: string; description: string; sectionTitle?: string; source: 'topic-doormat' | 'subway-doormat' }[];
+  labelEvidence: string[];
+  mainHtml: string;
+  mainHtmlTruncated: boolean;
+  elements: { id: string; type: 'intro' | 'h2' | 'doormat'; text: string; source?: 'topic-doormat' | 'subway-doormat' }[];
 }
 
 export interface DoormatRewriteContext {
@@ -62,7 +68,10 @@ interface DoormatResponseValidation {
 
 export type DoormatFrenchTranslationStatus = 'idle' | 'pending' | 'complete' | 'failed';
 
-const DOORMAT_ANALYSIS_VERSION = 7;
+const DOORMAT_ANALYSIS_VERSION = 8;
+const DESTINATION_MAIN_HTML_CHARACTER_LIMIT = 12000;
+const DESTINATION_CONTEXT_ELEMENT_LIMIT = 20;
+const DESTINATION_CONTEXT_TEXT_LIMIT = 300;
 const LOCALLY_DERIVED_ISSUE_IDS = new Set([
   'outdated-topic-page-template',
   'broken-link',
@@ -208,7 +217,7 @@ export class DoormatAnalysisService {
       'Return model-authored issue descriptions, evidence, recommendations, classification reasons, and assessment explanations in English. The Canadian French report is created and stored separately.',
     ].join('\n\n');
     let response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(payload)), preferredModel, 0);
-    let responseText = response.choices?.[0]?.message?.content ?? '';
+    let responseText = this.sanitizeLocallyOwnedIssues(response.choices?.[0]?.message?.content ?? '', assets.taxonomy);
     let validation = this.validateModelResponse(responseText, localAnalysis, assets.taxonomy);
 
     for (let repairAttempt = 1; !validation.valid && repairAttempt <= 2; repairAttempt += 1) {
@@ -227,7 +236,7 @@ export class DoormatAnalysisService {
         previous_response: responseText.slice(0, 60000),
       };
       response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(repairRequest)), preferredModel, 0);
-      responseText = response.choices?.[0]?.message?.content ?? '';
+      responseText = this.sanitizeLocallyOwnedIssues(response.choices?.[0]?.message?.content ?? '', assets.taxonomy);
       validation = this.validateModelResponse(responseText, localAnalysis, assets.taxonomy);
     }
 
@@ -295,7 +304,7 @@ export class DoormatAnalysisService {
   async buildRewriteContext(sourceHtml: string, pageUrl?: string): Promise<DoormatRewriteContext | null> {
     const analysis = this.doormatService.analyze(sourceHtml);
     if (!analysis?.summaries.length) return null;
-    const payload = await this.buildPayload(analysis, pageUrl);
+    const payload = await this.buildPayload(analysis, pageUrl, true);
     const doormats = Array.isArray(payload['doormats'])
       ? payload['doormats'].filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
       : [];
@@ -365,7 +374,7 @@ export class DoormatAnalysisService {
     return this.assetsPromise;
   }
 
-  private async buildPayload(analysis: DoormatAnalysis, pageUrl?: string): Promise<Record<string, unknown>> {
+  private async buildPayload(analysis: DoormatAnalysis, pageUrl?: string, includeRichDestinationContext = false): Promise<Record<string, unknown>> {
     const doormats = await Promise.all(
       analysis.summaries.map(async (summary) => {
         const resolvedUrl = this.resolveDestinationUrl(summary.href, pageUrl);
@@ -374,6 +383,12 @@ export class DoormatAnalysisService {
           pageType: 'content',
           pageTitle: '',
           pageHeading: '',
+          introParagraphs: [],
+          sectionHeadings: [],
+          navigationItems: [],
+          labelEvidence: [],
+          mainHtml: '',
+          mainHtmlTruncated: false,
           elements: [],
         };
         if (resolvedUrl) {
@@ -411,7 +426,9 @@ export class DoormatAnalysisService {
           hasDescriptionSpecialFormatting: summary.hasDescriptionSpecialFormatting,
           destinationPageTitle: destinationContext.pageTitle,
           destinationPageHeading: destinationContext.pageHeading,
-          destinationContext,
+          destinationContext: includeRichDestinationContext
+            ? destinationContext
+            : this.toIssueDestinationContext(destinationContext, summary),
         };
       }),
     );
@@ -457,35 +474,37 @@ export class DoormatAnalysisService {
       const breadcrumbParentLink = Array.from(doc.querySelectorAll<HTMLAnchorElement>('.breadcrumb a[href]')).at(-1);
       const breadcrumbParentUrl = breadcrumbParentLink ? this.resolveDestinationUrl(breadcrumbParentLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined : undefined;
       const destinationDoormats = this.doormatService.extractSummaries(doc);
-      const subwayLinks = Array.from(doc.querySelectorAll<HTMLAnchorElement>('.gc-subway a[href]'));
-      const pageType: DestinationContext['pageType'] = destinationDoormats.length ? 'topic' : subwayLinks.length ? 'subway' : 'content';
-      const elements: DestinationContext['elements'] = [];
-
-      if (destinationDoormats.length) {
-        destinationDoormats.slice(0, 30).forEach((summary, index) => {
-          elements.push({ id: `doormat-${index + 1}`, type: 'doormat', text: this.cleanText(`${summary.linkText}: ${summary.description}`) });
-        });
-      } else if (subwayLinks.length) {
-        subwayLinks.slice(0, 30).forEach((link, index) => {
-          elements.push({ id: `doormat-${index + 1}`, type: 'doormat', text: this.cleanText(link.textContent) });
-        });
-      } else if (main) {
-        const firstH2 = main.querySelector('h2');
-        const introParagraphs = Array.from(main.querySelectorAll<HTMLElement>('p')).filter(
-          (paragraph) => !firstH2 || !!(paragraph.compareDocumentPosition(firstH2) & Node.DOCUMENT_POSITION_FOLLOWING),
-        );
-        introParagraphs.slice(0, 4).forEach((paragraph, index) => {
-          elements.push({ id: `intro-${index + 1}`, type: 'intro', text: this.cleanText(paragraph.textContent) });
-        });
-        Array.from(main.querySelectorAll<HTMLElement>('h2'))
-          .slice(0, 20)
-          .forEach((heading, index) => {
-            elements.push({ id: `h2-${index + 1}`, type: 'h2', text: this.cleanText(heading.textContent) });
-          });
-      }
+      const navigationItems = destinationDoormats.length
+        ? destinationDoormats.map((summary) => ({
+            linkText: summary.linkText,
+            description: summary.description,
+            sectionTitle: summary.sectionTitle,
+            source: 'topic-doormat' as const,
+          }))
+        : this.extractSubwayNavigationItems(doc);
+      const pageType: DestinationContext['pageType'] = destinationDoormats.length
+        ? 'topic'
+        : navigationItems.length
+          ? 'subway'
+          : 'content';
+      const sectionHeadingElements = main ? Array.from(main.querySelectorAll<HTMLElement>('h2')) : [];
+      const firstSectionHeading = sectionHeadingElements[0] ?? null;
+      const heading = (main ?? doc).querySelector<HTMLElement>('h1');
+      const introParagraphs = main && heading
+        ? Array.from(main.querySelectorAll<HTMLElement>('p'))
+            .filter((paragraph) => this.isDestinationIntroParagraph(paragraph, heading, firstSectionHeading))
+            .map((paragraph) => this.cleanText(paragraph.textContent))
+            .filter(Boolean)
+        : [];
+      const sectionHeadings = sectionHeadingElements
+        .map((sectionHeading) => this.cleanText(sectionHeading.textContent))
+        .filter(Boolean);
+      const labelEvidence = this.extractDestinationLabelEvidence(doc, main, heading, introParagraphs);
+      const mainHtml = this.extractDestinationMainHtml(main);
+      const elements = this.buildDestinationContextElements(navigationItems, introParagraphs, sectionHeadings);
 
       return {
-        status: elements.length || pageTitle || pageHeading ? 'available' : 'insufficient',
+        status: navigationItems.length || introParagraphs.length || sectionHeadings.length ? 'available' : 'insufficient',
         requestedUrl: url,
         finalUrl: response.finalUrl,
         httpStatus: response.status,
@@ -493,11 +512,139 @@ export class DoormatAnalysisService {
         pageType,
         pageTitle,
         pageHeading,
-        elements: elements.filter((element) => !!element.text),
+        introParagraphs,
+        sectionHeadings,
+        navigationItems,
+        labelEvidence,
+        mainHtml: mainHtml.html,
+        mainHtmlTruncated: mainHtml.truncated,
+        elements,
       };
     } catch {
-      return { status: 'failed', requestedUrl: url, pageType: 'content', pageTitle: '', pageHeading: '', elements: [] };
+      return {
+        status: 'failed',
+        requestedUrl: url,
+        pageType: 'content',
+        pageTitle: '',
+        pageHeading: '',
+        introParagraphs: [],
+        sectionHeadings: [],
+        navigationItems: [],
+        labelEvidence: [],
+        mainHtml: '',
+        mainHtmlTruncated: false,
+        elements: [],
+      };
     }
+  }
+
+  private toIssueDestinationContext(context: DestinationContext, summary: DoormatSummary): Record<string, unknown> {
+    return {
+      status: context.status,
+      requestedUrl: context.requestedUrl,
+      finalUrl: context.finalUrl,
+      httpStatus: context.httpStatus,
+      breadcrumbParentUrl: context.breadcrumbParentUrl,
+      pageType: context.pageType,
+      pageTitle: context.pageTitle,
+      pageHeading: context.pageHeading,
+      labelEvidence: summary.labels.length ? context.labelEvidence : [],
+      elements: context.elements,
+    };
+  }
+
+  private extractSubwayNavigationItems(doc: Document): DestinationContext['navigationItems'] {
+    const items: DestinationContext['navigationItems'] = [];
+    for (const nav of Array.from(doc.querySelectorAll<HTMLElement>('nav.gc-subway'))) {
+      for (const term of Array.from(nav.querySelectorAll<HTMLElement>('dl dt'))) {
+        const link = term.querySelector<HTMLAnchorElement>('a[href]');
+        if (!link) continue;
+        let descriptionElement = term.nextElementSibling as HTMLElement | null;
+        while (descriptionElement && descriptionElement.tagName !== 'DD') {
+          if (descriptionElement.tagName === 'DT') {
+            descriptionElement = null;
+            break;
+          }
+          descriptionElement = descriptionElement.nextElementSibling as HTMLElement | null;
+        }
+        const description = this.cleanText(descriptionElement?.textContent);
+        if (!description) continue;
+        items.push({
+          linkText: this.cleanText(link.textContent),
+          description,
+          source: 'subway-doormat',
+        });
+      }
+    }
+    return items;
+  }
+
+  private buildDestinationContextElements(
+    navigationItems: DestinationContext['navigationItems'],
+    introParagraphs: string[],
+    sectionHeadings: string[],
+  ): DestinationContext['elements'] {
+    const elements: DestinationContext['elements'] = navigationItems.length
+      ? navigationItems.map((item, index) => ({
+          id: `doormat-${index + 1}`,
+          type: 'doormat' as const,
+          text: this.cleanText(`${item.linkText}: ${item.description}`),
+          source: item.source,
+        }))
+      : [
+          ...introParagraphs.map((text, index) => ({ id: `intro-${index + 1}`, type: 'intro' as const, text })),
+          ...sectionHeadings.map((text, index) => ({ id: `h2-${index + 1}`, type: 'h2' as const, text })),
+        ];
+    return elements
+      .filter((element) => !!element.text)
+      .slice(0, DESTINATION_CONTEXT_ELEMENT_LIMIT)
+      .map((element) => ({ ...element, text: element.text.slice(0, DESTINATION_CONTEXT_TEXT_LIMIT) }));
+  }
+
+  private isDestinationIntroParagraph(paragraph: HTMLElement, heading: HTMLElement, firstSectionHeading: HTMLElement | null): boolean {
+    if (paragraph.closest('nav, header, footer, aside, details, [hidden], [aria-hidden="true"], .breadcrumb, .gc-most-requested, .pagedetails')) return false;
+    if (paragraph.querySelector('a[href]') && /^(?:for (?:more|additional) information|to learn more|pour (?:en savoir plus|plus de renseignements|obtenir plus de renseignements)|pour en apprendre davantage)\b/i.test(this.cleanText(paragraph.textContent).toLowerCase())) return false;
+    if (/^you may be looking for:?$/i.test(this.cleanText(paragraph.textContent))) return false;
+    const followsHeading = !!(heading.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!followsHeading) return false;
+    return !firstSectionHeading || !!(paragraph.compareDocumentPosition(firstSectionHeading) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+
+  private extractDestinationLabelEvidence(
+    doc: Document,
+    main: HTMLElement | null,
+    heading: HTMLElement | null,
+    introParagraphs: string[],
+  ): string[] {
+    const evidence = new Set<string>();
+    const addEvidence = (value: string | null | undefined): void => {
+      const text = this.cleanText(value);
+      if (!text) return;
+      const hasStatus = /\b(?:new|updated|modified|changed|launched|added|closed|archived|inactive|expired|ended|replaced|no longer available|not available)\b/i.test(text);
+      const hasDate = /\b(?:20\d{2}(?:[-/]\d{1,2}){0,2}|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+20\d{2}|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?\s+\d{1,2},?\s+20\d{2})\b/i.test(text);
+      if (hasStatus || hasDate) evidence.add(text.slice(0, 240));
+    };
+    [doc.querySelector('title')?.textContent, heading?.textContent, ...introParagraphs].forEach(addEvidence);
+    const root = main ?? doc.body;
+    Array.from(root.querySelectorAll<HTMLElement>('.alert, [class*="alert"], .label, .badge, [class*="label"], [class*="badge"], time, [datetime]'))
+      .forEach((element) => addEvidence(element.getAttribute('datetime') || element.textContent));
+    Array.from(doc.querySelectorAll<HTMLMetaElement>('meta[name="dcterms.modified"], meta[name="dcterms.issued"], meta[property="dcterms:modified"], meta[property="article:modified_time"]'))
+      .forEach((meta) => addEvidence(meta.content));
+    return Array.from(evidence).slice(0, 8);
+  }
+
+  private extractDestinationMainHtml(main: HTMLElement | null): { html: string; truncated: boolean } {
+    if (!main) return { html: '', truncated: false };
+    const clone = main.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll([
+      'script', 'style', 'noscript', 'svg', 'canvas', 'iframe', 'form', 'nav', 'aside', '[hidden]', '[aria-hidden="true"]',
+      '.pagedetails', '.wb-share', '.wb-disable', '.gc-most-requested', '.gc-srvinfo', '.gc-followus', '.gc-contributors',
+      '.gc-contextual', '.reportaproblem', '[class*="pagedetails"]', '[class*="feedback"]', '[class*="social"]',
+    ].join(', ')).forEach((element) => element.remove());
+    const html = clone.innerHTML.replace(/\s+/g, ' ').trim();
+    return html.length <= DESTINATION_MAIN_HTML_CHARACTER_LIMIT
+      ? { html, truncated: false }
+      : { html: html.slice(0, DESTINATION_MAIN_HTML_CHARACTER_LIMIT), truncated: true };
   }
 
   private async enrichOppositeLanguageLengths(analysis: DoormatAnalysis, sourceHtml: string, pagePath: string, pageUrl?: string): Promise<void> {
@@ -1216,6 +1363,55 @@ export class DoormatAnalysisService {
     this.validateIssues(this.asArray(root['section_issues']), taxonomyIds, 'Section issue', errors);
 
     return { valid: errors.length === 0, errors: [...new Set(errors)].slice(0, 80) };
+  }
+
+  private sanitizeLocallyOwnedIssues(responseText: string, taxonomy: DoormatTaxonomy): string {
+    const root = this.asRecord(this.parseJson(responseText));
+    if (!root) return responseText;
+
+    const locallyOwnedAliases = new Set<string>();
+    for (const issueId of LOCALLY_DERIVED_ISSUE_IDS) locallyOwnedAliases.add(this.normalizeIssueCategoryKey(issueId));
+    for (const category of taxonomy.issue_categories ?? []) {
+      const issueId = this.cleanString(category.id);
+      if (!LOCALLY_DERIVED_ISSUE_IDS.has(issueId)) continue;
+      locallyOwnedAliases.add(this.normalizeIssueCategoryKey(issueId));
+      locallyOwnedAliases.add(this.normalizeIssueCategoryKey(category.label));
+    }
+
+    let removedCount = 0;
+    const retainModelOwnedIssues = (issues: unknown[]): unknown[] =>
+      issues.filter((rawIssue) => {
+        const issue = this.asRecord(rawIssue);
+        if (!issue) return true;
+        const categoryKey = this.normalizeIssueCategoryKey(issue['issue_category']);
+        const remove = !!categoryKey && locallyOwnedAliases.has(categoryKey);
+        if (remove) removedCount += 1;
+        return !remove;
+      });
+
+    if (Array.isArray(root['section_issues'])) {
+      root['section_issues'] = retainModelOwnedIssues(root['section_issues']);
+    }
+    if (Array.isArray(root['doormats'])) {
+      for (const rawDoormat of root['doormats']) {
+        const doormat = this.asRecord(rawDoormat);
+        if (doormat && Array.isArray(doormat['issues'])) {
+          doormat['issues'] = retainModelOwnedIssues(doormat['issues']);
+        }
+      }
+    }
+
+    if (!removedCount) return responseText;
+    console.info('[Doormat analysis] Ignored model-returned issues owned by deterministic analysis.', { removedCount });
+    return JSON.stringify(root);
+  }
+
+  private normalizeIssueCategoryKey(value: unknown): string {
+    return this.cleanString(value)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '');
   }
 
   private validateIssues(issues: unknown[], taxonomyIds: Set<string>, location: string, errors: string[]): void {
