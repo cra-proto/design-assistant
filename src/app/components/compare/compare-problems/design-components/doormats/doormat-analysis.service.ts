@@ -6,18 +6,20 @@ import { TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { OpenRouterService } from '../../../../../services/ai/openrouter.service';
+import { UpdService } from '../../../../../services/data-sources/upd.service';
 import { FetchService } from '../../../../../services/fetch.service';
 import { ProjectStateService } from '../../../../../services/project-state.service';
-import { UpdService } from '../../../../../services/data-sources/upd.service';
 import { DoormatService } from './doormat.service';
 
 import { hashString } from '../../../../../utilities/html/hash.util';
 
 import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.config';
-import { DoormatIssuesReport, DoormatIssueTranslationData } from '../../../../../common/data.model';
-import { ProblemPrompts } from '../../../../../common/prompts/problems.prompts';
-import { ChatMessage, ProblemPromptKey } from '../../../../../common/prompts/prompt.model';
 import { DoormatAnalysis, DoormatFinding, DoormatSeverity, DoormatSummary, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
+
+import { DoormatIssuesReport, DoormatIssueTranslationData } from '../../../../../common/data.model';
+import { ChatMessage, ProblemPromptKey } from '../../../../../common/prompts/prompt.model';
+
+import { ProblemPrompts } from '../../../../../common/prompts/problems.prompts';
 
 interface DoormatTaxonomyCategory {
   id?: unknown;
@@ -31,6 +33,7 @@ interface DoormatTaxonomy {
   required_per_doormat_issue_decisions?: {
     issue_ids?: unknown;
   };
+  [key: string]: unknown;
 }
 
 interface LoadedDoormatIssueAssets {
@@ -66,12 +69,29 @@ interface DoormatResponseValidation {
   errors: string[];
 }
 
+interface DoormatSectionAnalysisResult {
+  responseText: string;
+  model?: string;
+  failedSectionIndexes: number[];
+}
+
 export type DoormatFrenchTranslationStatus = 'idle' | 'pending' | 'complete' | 'failed';
 
-const DOORMAT_ANALYSIS_VERSION = 8;
 const DESTINATION_MAIN_HTML_CHARACTER_LIMIT = 12000;
 const DESTINATION_CONTEXT_ELEMENT_LIMIT = 20;
+const DESTINATION_INTRO_ELEMENT_LIMIT = 8;
 const DESTINATION_CONTEXT_TEXT_LIMIT = 300;
+const CONTENT_GAP_INFORMATION_ROLES = new Set([
+  'destination-purpose',
+  'audience-or-eligibility',
+  'scope-or-precondition',
+  'procedure-after-click',
+  'administrative-context',
+  'supporting-detail',
+  'uncertain',
+]);
+const CONTENT_GAP_ELIGIBLE_INFORMATION_ROLES = new Set(['destination-purpose', 'audience-or-eligibility', 'scope-or-precondition']);
+const CONTENT_GAP_DECISIONS = new Set(['content-gap', 'not-a-content-gap', 'uncertain']);
 const LOCALLY_DERIVED_ISSUE_IDS = new Set([
   'outdated-topic-page-template',
   'broken-link',
@@ -206,51 +226,32 @@ export class DoormatAnalysisService {
     const payload = await this.buildPayload(localAnalysis, pageUrl);
     const prompt = ProblemPrompts[ProblemPromptKey.DoormatIssues];
     const systemPrompt = [
-      prompt.task,
-      '## Authoritative issue taxonomy',
-      JSON.stringify(assets.taxonomy),
+      this.stripPromptFrontmatter(prompt.task),
+      this.buildCompactModelIssueContract(assets.taxonomy),
       '## Required output schema',
       prompt.jsonSchema ?? '{}',
       '## Runtime issue ownership',
       `These issues are calculated locally. Do not return them in section_issues or doormat issues: ${[...LOCALLY_DERIVED_ISSUE_IDS].join(', ')}. Continue returning all required classifications and assessments used to derive them.`,
       '## Report language',
       'Return model-authored issue descriptions, evidence, recommendations, classification reasons, and assessment explanations in English. The Canadian French report is created and stored separately.',
+      this.buildJsonOnlyInstruction(),
     ].join('\n\n');
-    let response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(payload)), preferredModel, 0);
-    let responseText = this.sanitizeLocallyOwnedIssues(response.choices?.[0]?.message?.content ?? '', assets.taxonomy);
-    let validation = this.validateModelResponse(responseText, localAnalysis, assets.taxonomy);
-
-    for (let repairAttempt = 1; !validation.valid && repairAttempt <= 2; repairAttempt += 1) {
-      console.warn('[Doormat analysis] Model response failed validation.', { repairAttempt, errors: validation.errors, model: response.model });
-      const repairRequest = {
-        task: 'Repair the previous topic doormat issue-analysis response. Return one complete replacement JSON object only.',
-        requirements: [
-          'Preserve the original analysis input and reassess any missing audit decisions.',
-          'Include every expected doormat exactly once, even when it has no issues.',
-          'Include every required issue decision for every doormat.',
-          'Use only issue categories from the supplied taxonomy.',
-          'Do not return commentary or a partial patch.',
-        ],
-        validation_errors: validation.errors,
-        original_input: payload,
-        previous_response: responseText.slice(0, 60000),
-      };
-      response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(repairRequest)), preferredModel, 0);
-      responseText = this.sanitizeLocallyOwnedIssues(response.choices?.[0]?.message?.content ?? '', assets.taxonomy);
-      validation = this.validateModelResponse(responseText, localAnalysis, assets.taxonomy);
-    }
-
-    if (!validation.valid) {
-      console.error('[Doormat analysis] Model response remained invalid after repair attempts.', { errors: validation.errors, model: response.model });
-      const fallbackFindings = await this.applyDestinationMetadata(this.mergeFindings(localAnalysis.findings, [
-        ...this.buildTransportFindings(localAnalysis, payload),
-        ...this.buildIaFindings(localAnalysis, sourceHtml, pagePath, pageUrl),
-      ]), localAnalysis, payload, pagePath, pageUrl);
-      const fallbackReport = this.storeAnalysis(sourceHtml, pagePath, fallbackFindings, response.model ?? preferredModel, true);
+    const sectionAnalysis = await this.requestModelAnalysisBySection(systemPrompt, payload, localAnalysis, assets.taxonomy, preferredModel);
+    let responseText = sectionAnalysis.responseText;
+    if (!responseText) {
+      const fallbackFindings = await this.applyDestinationMetadata(
+        this.mergeFindings(localAnalysis.findings, [...this.buildTransportFindings(localAnalysis, payload), ...this.buildIaFindings(localAnalysis, sourceHtml, pagePath, pageUrl)]),
+        localAnalysis,
+        payload,
+        pagePath,
+        pageUrl,
+      );
+      const fallbackReport = this.storeAnalysis(sourceHtml, pagePath, fallbackFindings, sectionAnalysis.model ?? preferredModel, true, sectionAnalysis.failedSectionIndexes);
       this.setFrenchTranslationStatus(pagePath, translationRunId, 'complete');
       await this.persistProject();
       return this.cloneFindings(fallbackReport.issues);
     }
+    responseText = await this.repairDescriptionRepeatDecisions(responseText, localAnalysis, preferredModel);
     const destinationAssessmentFindings = this.buildDestinationAssessmentFindings(responseText, localAnalysis, payload);
     const contentGapIndexes = new Set(
       destinationAssessmentFindings
@@ -265,14 +266,8 @@ export class DoormatAnalysisService {
       ...this.buildLinkStyleFindings(responseText, localAnalysis),
       ...destinationAssessmentFindings,
     ];
-    const findings = await this.applyDestinationMetadata(
-      this.mergeFindings([...localAnalysis.findings, ...localContextFindings], modelFindings),
-      localAnalysis,
-      payload,
-      pagePath,
-      pageUrl,
-    );
-    const report = this.storeAnalysis(sourceHtml, pagePath, findings, response.model ?? preferredModel);
+    const findings = await this.applyDestinationMetadata(this.mergeFindings([...localAnalysis.findings, ...localContextFindings], modelFindings), localAnalysis, payload, pagePath, pageUrl);
+    const report = this.storeAnalysis(sourceHtml, pagePath, findings, sectionAnalysis.model ?? preferredModel, false, sectionAnalysis.failedSectionIndexes);
     this.requestFrenchTranslation(pagePath, report, translationRunId);
     await this.persistProject();
     return this.cloneFindings(report.issues);
@@ -285,9 +280,126 @@ export class DoormatAnalysisService {
     ];
   }
 
+  private async requestModelAnalysisBySection(
+    systemPrompt: string,
+    fullPayload: Record<string, unknown>,
+    analysis: DoormatAnalysis,
+    taxonomy: DoormatTaxonomy,
+    preferredModel?: string,
+  ): Promise<DoormatSectionAnalysisResult> {
+    const sectionIndexes = [...new Set(analysis.summaries.map((summary) => summary.sectionIndex))].sort((left, right) => left - right);
+    const successfulTexts: string[] = [];
+    const models = new Set<string>();
+    const failedSectionIndexes: number[] = [];
+
+    for (const sectionIndex of sectionIndexes) {
+      const sectionSummaries = analysis.summaries.filter((summary) => summary.sectionIndex === sectionIndex);
+      const sectionAnalysis: DoormatAnalysis = { ...analysis, summaries: sectionSummaries, findings: [] };
+      const sectionPayload = this.buildSectionAnalysisPayload(fullPayload, sectionIndex, taxonomy);
+      let response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(sectionPayload)), preferredModel, 0);
+      let responseText = await this.prepareSectionResponse(response.choices?.[0]?.message?.content ?? '', sectionIndex, sectionSummaries, taxonomy, response.model ?? preferredModel);
+      let validation = this.validateModelResponse(responseText, sectionAnalysis, taxonomy, sectionPayload);
+
+      for (let repairAttempt = 1; !validation.valid && repairAttempt <= 2; repairAttempt += 1) {
+        console.warn('[Doormat analysis] Section response failed validation.', {
+          sectionIndex,
+          repairAttempt,
+          errors: validation.errors,
+          model: response.model,
+        });
+        const repairRequest = {
+          task: 'Repair the previous topic doormat issue-analysis response for this section. Return one complete replacement JSON object only.',
+          authoritative_section_index: sectionIndex,
+          requirements: [
+            'Include every expected doormat in this section exactly once, even when it has no issues.',
+            'Include every required issue decision for every doormat.',
+            'Use only issue category IDs from the supplied taxonomy.',
+            'Use the authoritative section index for every section issue.',
+            'When a destination context contains intro elements, include the best representative intro element in important_element_ids.',
+            'Do not return commentary or a partial patch.',
+          ],
+          validation_errors: validation.errors,
+          original_input: sectionPayload,
+          previous_response: responseText.slice(0, 60000),
+        };
+        response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(repairRequest)), preferredModel, 0);
+        responseText = await this.prepareSectionResponse(response.choices?.[0]?.message?.content ?? '', sectionIndex, sectionSummaries, taxonomy, response.model ?? preferredModel);
+        validation = this.validateModelResponse(responseText, sectionAnalysis, taxonomy, sectionPayload);
+      }
+
+      if (!validation.valid) {
+        console.error('[Doormat analysis] Section response remained invalid after repair attempts.', {
+          sectionIndex,
+          errors: validation.errors,
+          model: response.model,
+        });
+        failedSectionIndexes.push(sectionIndex);
+        continue;
+      }
+      successfulTexts.push(responseText);
+      if (response.model ?? preferredModel) models.add((response.model ?? preferredModel)!);
+    }
+
+    return {
+      responseText: this.mergeSectionResponses(successfulTexts),
+      model: models.size === 1 ? [...models][0] : models.size > 1 ? 'multiple models' : preferredModel,
+      failedSectionIndexes,
+    };
+  }
+
+  private buildSectionAnalysisPayload(fullPayload: Record<string, unknown>, sectionIndex: number, taxonomy: DoormatTaxonomy): Record<string, unknown> {
+    const sectionDoormats = this.asArray(fullPayload['doormats']).filter((rawDoormat) => {
+      const doormat = this.asRecord(rawDoormat);
+      return this.toPositiveInteger(doormat?.['sectionIndex']) === sectionIndex;
+    });
+    return {
+      doormats: sectionDoormats,
+      response_format: this.buildIssueResponseFormat(taxonomy),
+    };
+  }
+
+  private async prepareSectionResponse(responseText: string, sectionIndex: number, summaries: DoormatSummary[], taxonomy: DoormatTaxonomy, preferredModel?: string): Promise<string> {
+    let prepared = this.sanitizeLocallyOwnedIssues(responseText, taxonomy);
+    prepared = this.normalizeSectionIssueIndexes(prepared, sectionIndex);
+    return this.repairIncompleteIssueFields(prepared, summaries, taxonomy, preferredModel);
+  }
+
+  private normalizeSectionIssueIndexes(responseText: string, sectionIndex: number): string {
+    const root = this.asRecord(this.parseJson(responseText));
+    if (!root || !Array.isArray(root['section_issues'])) return responseText;
+    let changed = false;
+    for (const rawIssue of root['section_issues']) {
+      const issue = this.asRecord(rawIssue);
+      if (!issue) continue;
+      const parsedIndex = this.toPositiveInteger(issue['section_index']);
+      if (parsedIndex) {
+        if (issue['section_index'] !== parsedIndex) {
+          issue['section_index'] = parsedIndex;
+          changed = true;
+        }
+      } else if (issue['section_index'] === null || issue['section_index'] === undefined || !this.cleanString(issue['section_index'])) {
+        issue['section_index'] = sectionIndex;
+        changed = true;
+      }
+    }
+    return changed ? JSON.stringify(root) : responseText;
+  }
+
+  private mergeSectionResponses(responseTexts: string[]): string {
+    const sectionIssues: unknown[] = [];
+    const doormats: unknown[] = [];
+    for (const responseText of responseTexts) {
+      const root = this.asRecord(this.parseJson(responseText));
+      if (!root) continue;
+      sectionIssues.push(...this.asArray(root['section_issues']));
+      doormats.push(...this.asArray(root['doormats']));
+    }
+    return sectionIssues.length || doormats.length ? JSON.stringify({ section_issues: sectionIssues, doormats }) : '';
+  }
+
   getRetainedAnalysis(sourceHtml: string | undefined, pagePath: string): (DoormatIssuesReport & { isCurrent: boolean }) | null {
     const report = this.projectState.getDoormatIssuesReport(pagePath);
-    if (!report || report.validationVersion !== DOORMAT_ANALYSIS_VERSION) return null;
+    if (!report) return null;
     return {
       ...report,
       issues: this.cloneFindings(report.issues),
@@ -305,9 +417,7 @@ export class DoormatAnalysisService {
     const analysis = this.doormatService.analyze(sourceHtml);
     if (!analysis?.summaries.length) return null;
     const payload = await this.buildPayload(analysis, pageUrl, true);
-    const doormats = Array.isArray(payload['doormats'])
-      ? payload['doormats'].filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item))
-      : [];
+    const doormats = Array.isArray(payload['doormats']) ? payload['doormats'].filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item)) : [];
     return {
       language: analysis.language,
       summaries: analysis.summaries,
@@ -374,6 +484,81 @@ export class DoormatAnalysisService {
     return this.assetsPromise;
   }
 
+  private stripPromptFrontmatter(value: string): string {
+    if (!value.startsWith('---')) return value.trim();
+    const end = value.indexOf('\n---', 3);
+    return end >= 0 ? value.slice(end + 4).trim() : value.trim();
+  }
+
+  private buildCompactModelIssueContract(taxonomy: DoormatTaxonomy): string {
+    const compactCategoryKeys = ['id', 'label', 'group', 'severity', 'condition', 'recommendation', 'reporting', 'evidence_required', 'severity_override'];
+    const allowedIssueCategories = (taxonomy.issue_categories ?? [])
+      .map((category) => this.asRecord(category))
+      .filter((category): category is Record<string, unknown> => !!category && !LOCALLY_DERIVED_ISSUE_IDS.has(this.cleanString(category['id'])))
+      .map((category) => Object.fromEntries(compactCategoryKeys.filter((key) => category[key] !== undefined).map((key) => [key, category[key]])));
+    const contractKeys = [
+      'evidence_style',
+      'runtime_editorial_evidence_overrides',
+      'required_per_doormat_issue_decisions',
+      'style_detection',
+      'destination_content_assessment',
+      'destination_link_relationship',
+      'style_inconsistency_reporting',
+      'link_name_style_reporting',
+    ];
+    const contract: Record<string, unknown> = {
+      instruction: 'This compact runtime contract is authoritative. Report only allowed_issue_categories. Complete the required per-doormat classification fields before reporting issues.',
+    };
+    for (const key of contractKeys) {
+      if (taxonomy[key] !== undefined) contract[key] = taxonomy[key];
+    }
+    contract['allowed_issue_categories'] = allowedIssueCategories;
+    return `## Compact model-owned issue contract\n${JSON.stringify(contract)}`;
+  }
+
+  private buildIssueResponseFormat(taxonomy: DoormatTaxonomy): Record<string, unknown> {
+    return {
+      output: 'json_object_only',
+      no_markdown: true,
+      no_code_fences: true,
+      root_required_keys: ['section_issues', 'doormats'],
+      section_issues: 'array of section-level issue objects, or []',
+      doormats: 'array with exactly one object for each input doormat index, in input order',
+      required_doormat_fields: [
+        'doormat_index',
+        'link_text',
+        'href',
+        'description',
+        'detected_link_text_style',
+        'description_rewrite_guidance',
+        'destination_link_relationship',
+        'destination_link_relationship_basis',
+        'destination_link_relationship_reason',
+        'destination_content_assessment',
+        'issue_decisions',
+        'issues',
+      ],
+      empty_issue_arrays: 'Use [] for section_issues and doormat issues when no model-owned issues apply.',
+      required_issue_decision_ids: this.getRequiredDecisionIds(taxonomy),
+      destination_content_assessment:
+        'When intro elements are supplied, important_element_ids must include the best representative intro candidate. For every important element that is not covered, return exactly one gap_relevance_checks item. missing_important_element_ids must contain exactly the element IDs whose check passes every required content-gap gate.',
+    };
+  }
+
+  private buildJsonOnlyInstruction(): string {
+    return [
+      '## Required JSON response',
+      'Return one valid JSON object and nothing else.',
+      'The first non-whitespace character must be { and the last non-whitespace character must be }.',
+      'Do not return Markdown, code fences, comments, explanations, or a schema description.',
+      'Use double-quoted JSON strings and no trailing commas.',
+      'Root keys required: section_issues and doormats.',
+      'Return section_issues: [] when there are no section-level issues.',
+      'Return exactly one doormats[] object for each input doormat index, even when that doormat has no issues.',
+      'Return issues: [] on a doormat when no model-owned issues apply to that doormat.',
+    ].join('\n');
+  }
+
   private async buildPayload(analysis: DoormatAnalysis, pageUrl?: string, includeRichDestinationContext = false): Promise<Record<string, unknown>> {
     const doormats = await Promise.all(
       analysis.summaries.map(async (summary) => {
@@ -406,16 +591,17 @@ export class DoormatAnalysisService {
           sectionItemIndex: summary.sectionItemIndex,
           sectionDoormatCount: summary.sectionDoormatCount,
           linkText: summary.linkText,
-          analysisLinkText: summary.linkText,
+          analysisLinkText: this.removeDoormatLabels(summary.linkText, summary.labels),
           href: summary.href,
           labels: summary.labels,
           description: summary.description,
-          analysisDescription: summary.description,
+          analysisDescription: this.removeDoormatLabels(summary.description, summary.labels),
           linkTextCharacterCount: summary.linkTextCharacterCount,
           descriptionCharacterCount: summary.descriptionCharacterCount,
           headingLevel: summary.headingLevel,
           itemLinkCount: summary.itemLinkCount,
           fieldflowLinkCount: summary.fieldflowLinkCount,
+          fieldflowPrompt: summary.fieldflowPrompt,
           nonFieldflowLinkCount: Math.max(summary.itemLinkCount - summary.fieldflowLinkCount, 0),
           headingLinkCount: summary.headingLinkCount,
           descriptionLinkCount: summary.descriptionLinkCount,
@@ -426,9 +612,7 @@ export class DoormatAnalysisService {
           hasDescriptionSpecialFormatting: summary.hasDescriptionSpecialFormatting,
           destinationPageTitle: destinationContext.pageTitle,
           destinationPageHeading: destinationContext.pageHeading,
-          destinationContext: includeRichDestinationContext
-            ? destinationContext
-            : this.toIssueDestinationContext(destinationContext, summary),
+          destinationContext: includeRichDestinationContext ? destinationContext : this.toIssueDestinationContext(destinationContext, summary),
         };
       }),
     );
@@ -472,7 +656,7 @@ export class DoormatAnalysisService {
       const pageTitle = this.cleanText(doc.querySelector('title')?.textContent).replace(/\s*-\s*Canada\.ca\s*$/i, '');
       const pageHeading = this.cleanText((main ?? doc).querySelector('h1')?.textContent);
       const breadcrumbParentLink = Array.from(doc.querySelectorAll<HTMLAnchorElement>('.breadcrumb a[href]')).at(-1);
-      const breadcrumbParentUrl = breadcrumbParentLink ? this.resolveDestinationUrl(breadcrumbParentLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined : undefined;
+      const breadcrumbParentUrl = breadcrumbParentLink ? (this.resolveDestinationUrl(breadcrumbParentLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined) : undefined;
       const destinationDoormats = this.doormatService.extractSummaries(doc);
       const navigationItems = destinationDoormats.length
         ? destinationDoormats.map((summary) => ({
@@ -482,23 +666,18 @@ export class DoormatAnalysisService {
             source: 'topic-doormat' as const,
           }))
         : this.extractSubwayNavigationItems(doc);
-      const pageType: DestinationContext['pageType'] = destinationDoormats.length
-        ? 'topic'
-        : navigationItems.length
-          ? 'subway'
-          : 'content';
+      const pageType: DestinationContext['pageType'] = destinationDoormats.length ? 'topic' : navigationItems.length ? 'subway' : 'content';
       const sectionHeadingElements = main ? Array.from(main.querySelectorAll<HTMLElement>('h2')) : [];
       const firstSectionHeading = sectionHeadingElements[0] ?? null;
       const heading = (main ?? doc).querySelector<HTMLElement>('h1');
-      const introParagraphs = main && heading
-        ? Array.from(main.querySelectorAll<HTMLElement>('p'))
-            .filter((paragraph) => this.isDestinationIntroParagraph(paragraph, heading, firstSectionHeading))
-            .map((paragraph) => this.cleanText(paragraph.textContent))
-            .filter(Boolean)
-        : [];
-      const sectionHeadings = sectionHeadingElements
-        .map((sectionHeading) => this.cleanText(sectionHeading.textContent))
-        .filter(Boolean);
+      const introParagraphs =
+        main && heading
+          ? Array.from(main.querySelectorAll<HTMLElement>('p'))
+              .filter((paragraph) => this.isDestinationIntroParagraph(paragraph, heading, firstSectionHeading))
+              .map((paragraph) => this.cleanText(paragraph.textContent))
+              .filter(Boolean)
+          : [];
+      const sectionHeadings = sectionHeadingElements.map((sectionHeading) => this.cleanText(sectionHeading.textContent)).filter(Boolean);
       const labelEvidence = this.extractDestinationLabelEvidence(doc, main, heading, introParagraphs);
       const mainHtml = this.extractDestinationMainHtml(main);
       const elements = this.buildDestinationContextElements(navigationItems, introParagraphs, sectionHeadings);
@@ -579,22 +758,26 @@ export class DoormatAnalysisService {
     return items;
   }
 
-  private buildDestinationContextElements(
-    navigationItems: DestinationContext['navigationItems'],
-    introParagraphs: string[],
-    sectionHeadings: string[],
-  ): DestinationContext['elements'] {
-    const elements: DestinationContext['elements'] = navigationItems.length
-      ? navigationItems.map((item, index) => ({
-          id: `doormat-${index + 1}`,
-          type: 'doormat' as const,
-          text: this.cleanText(`${item.linkText}: ${item.description}`),
-          source: item.source,
-        }))
-      : [
-          ...introParagraphs.map((text, index) => ({ id: `intro-${index + 1}`, type: 'intro' as const, text })),
-          ...sectionHeadings.map((text, index) => ({ id: `h2-${index + 1}`, type: 'h2' as const, text })),
-        ];
+  private buildDestinationContextElements(navigationItems: DestinationContext['navigationItems'], introParagraphs: string[], sectionHeadings: string[]): DestinationContext['elements'] {
+    const introElements: DestinationContext['elements'] = introParagraphs.slice(0, DESTINATION_INTRO_ELEMENT_LIMIT).map((text, index) => ({
+      id: `intro-${index + 1}`,
+      type: 'intro' as const,
+      text,
+    }));
+    const navigationElements: DestinationContext['elements'] = navigationItems.map((item, index) => ({
+      id: `doormat-${index + 1}`,
+      type: 'doormat' as const,
+      text: this.cleanText(`${item.linkText}: ${item.description}`),
+      source: item.source,
+    }));
+    const sectionElements: DestinationContext['elements'] = sectionHeadings.map((text, index) => ({
+      id: `h2-${index + 1}`,
+      type: 'h2' as const,
+      text,
+    }));
+    const elements: DestinationContext['elements'] = navigationElements.length
+      ? [...introElements, ...navigationElements.slice(0, DESTINATION_CONTEXT_ELEMENT_LIMIT - introElements.length)]
+      : [...introElements, ...sectionElements];
     return elements
       .filter((element) => !!element.text)
       .slice(0, DESTINATION_CONTEXT_ELEMENT_LIMIT)
@@ -602,49 +785,79 @@ export class DoormatAnalysisService {
   }
 
   private isDestinationIntroParagraph(paragraph: HTMLElement, heading: HTMLElement, firstSectionHeading: HTMLElement | null): boolean {
-    if (paragraph.closest('nav, header, footer, aside, details, [hidden], [aria-hidden="true"], .breadcrumb, .gc-most-requested, .pagedetails')) return false;
-    if (paragraph.querySelector('a[href]') && /^(?:for (?:more|additional) information|to learn more|pour (?:en savoir plus|plus de renseignements|obtenir plus de renseignements)|pour en apprendre davantage)\b/i.test(this.cleanText(paragraph.textContent).toLowerCase())) return false;
-    if (/^you may be looking for:?$/i.test(this.cleanText(paragraph.textContent))) return false;
+    if (paragraph.closest('nav, header, footer, aside, details, .alert, [role="alert"], [hidden], [aria-hidden="true"], .breadcrumb, .gc-most-requested, .pagedetails')) return false;
+    const paragraphText = this.cleanText(paragraph.textContent);
+    if (
+      paragraph.querySelector('a[href]') &&
+      /^(?:for (?:more|additional) information|to learn more|pour (?:en savoir plus|plus de renseignements|obtenir plus de renseignements)|pour en apprendre davantage)\b/i.test(
+        paragraphText.toLowerCase(),
+      )
+    )
+      return false;
+    if (/^(?:you may be looking for|vous cherchez peut[- ]être)\s*:?$/i.test(paragraphText)) return false;
+    if (/^(?:formerly known as|précédemment connu(?:e)? sous le nom de)\s*:/i.test(paragraphText)) return false;
     const followsHeading = !!(heading.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING);
     if (!followsHeading) return false;
     return !firstSectionHeading || !!(paragraph.compareDocumentPosition(firstSectionHeading) & Node.DOCUMENT_POSITION_FOLLOWING);
   }
 
-  private extractDestinationLabelEvidence(
-    doc: Document,
-    main: HTMLElement | null,
-    heading: HTMLElement | null,
-    introParagraphs: string[],
-  ): string[] {
+  private extractDestinationLabelEvidence(doc: Document, main: HTMLElement | null, heading: HTMLElement | null, introParagraphs: string[]): string[] {
     const evidence = new Set<string>();
     const addEvidence = (value: string | null | undefined): void => {
       const text = this.cleanText(value);
       if (!text) return;
       const hasStatus = /\b(?:new|updated|modified|changed|launched|added|closed|archived|inactive|expired|ended|replaced|no longer available|not available)\b/i.test(text);
-      const hasDate = /\b(?:20\d{2}(?:[-/]\d{1,2}){0,2}|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+20\d{2}|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?\s+\d{1,2},?\s+20\d{2})\b/i.test(text);
+      const hasDate =
+        /\b(?:20\d{2}(?:[-/]\d{1,2}){0,2}|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2},?\s+20\d{2}|(?:jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\.?\s+\d{1,2},?\s+20\d{2})\b/i.test(
+          text,
+        );
       if (hasStatus || hasDate) evidence.add(text.slice(0, 240));
     };
     [doc.querySelector('title')?.textContent, heading?.textContent, ...introParagraphs].forEach(addEvidence);
     const root = main ?? doc.body;
-    Array.from(root.querySelectorAll<HTMLElement>('.alert, [class*="alert"], .label, .badge, [class*="label"], [class*="badge"], time, [datetime]'))
-      .forEach((element) => addEvidence(element.getAttribute('datetime') || element.textContent));
-    Array.from(doc.querySelectorAll<HTMLMetaElement>('meta[name="dcterms.modified"], meta[name="dcterms.issued"], meta[property="dcterms:modified"], meta[property="article:modified_time"]'))
-      .forEach((meta) => addEvidence(meta.content));
+    Array.from(root.querySelectorAll<HTMLElement>('.alert, [class*="alert"], .label, .badge, [class*="label"], [class*="badge"], time, [datetime]')).forEach((element) =>
+      addEvidence(element.getAttribute('datetime') || element.textContent),
+    );
+    Array.from(doc.querySelectorAll<HTMLMetaElement>('meta[name="dcterms.modified"], meta[name="dcterms.issued"], meta[property="dcterms:modified"], meta[property="article:modified_time"]')).forEach(
+      (meta) => addEvidence(meta.content),
+    );
     return Array.from(evidence).slice(0, 8);
   }
 
   private extractDestinationMainHtml(main: HTMLElement | null): { html: string; truncated: boolean } {
     if (!main) return { html: '', truncated: false };
     const clone = main.cloneNode(true) as HTMLElement;
-    clone.querySelectorAll([
-      'script', 'style', 'noscript', 'svg', 'canvas', 'iframe', 'form', 'nav', 'aside', '[hidden]', '[aria-hidden="true"]',
-      '.pagedetails', '.wb-share', '.wb-disable', '.gc-most-requested', '.gc-srvinfo', '.gc-followus', '.gc-contributors',
-      '.gc-contextual', '.reportaproblem', '[class*="pagedetails"]', '[class*="feedback"]', '[class*="social"]',
-    ].join(', ')).forEach((element) => element.remove());
+    clone
+      .querySelectorAll(
+        [
+          'script',
+          'style',
+          'noscript',
+          'svg',
+          'canvas',
+          'iframe',
+          'form',
+          'nav',
+          'aside',
+          '[hidden]',
+          '[aria-hidden="true"]',
+          '.pagedetails',
+          '.wb-share',
+          '.wb-disable',
+          '.gc-most-requested',
+          '.gc-srvinfo',
+          '.gc-followus',
+          '.gc-contributors',
+          '.gc-contextual',
+          '.reportaproblem',
+          '[class*="pagedetails"]',
+          '[class*="feedback"]',
+          '[class*="social"]',
+        ].join(', '),
+      )
+      .forEach((element) => element.remove());
     const html = clone.innerHTML.replace(/\s+/g, ' ').trim();
-    return html.length <= DESTINATION_MAIN_HTML_CHARACTER_LIMIT
-      ? { html, truncated: false }
-      : { html: html.slice(0, DESTINATION_MAIN_HTML_CHARACTER_LIMIT), truncated: true };
+    return html.length <= DESTINATION_MAIN_HTML_CHARACTER_LIMIT ? { html, truncated: false } : { html: html.slice(0, DESTINATION_MAIN_HTML_CHARACTER_LIMIT), truncated: true };
   }
 
   private async enrichOppositeLanguageLengths(analysis: DoormatAnalysis, sourceHtml: string, pagePath: string, pageUrl?: string): Promise<void> {
@@ -782,20 +995,10 @@ export class DoormatAnalysisService {
     return findings;
   }
 
-  private async applyDestinationMetadata(
-    findings: DoormatFinding[],
-    analysis: DoormatAnalysis,
-    payload: Record<string, unknown>,
-    pagePath: string,
-    pageUrl?: string,
-  ): Promise<DoormatFinding[]> {
+  private async applyDestinationMetadata(findings: DoormatFinding[], analysis: DoormatAnalysis, payload: Record<string, unknown>, pagePath: string, pageUrl?: string): Promise<DoormatFinding[]> {
     const tree = this.projectState.getProjectTree();
     const node = this.projectState.findNodeByPath(tree, pagePath, analysis.language);
-    const childKeys = new Set(
-      (node?.children ?? [])
-        .map((child) => this.comparablePageKey(child.data?.path?.[analysis.language] ?? '', pageUrl))
-        .filter(Boolean),
-    );
+    const childKeys = new Set((node?.children ?? []).map((child) => this.comparablePageKey(child.data?.path?.[analysis.language] ?? '', pageUrl)).filter(Boolean));
     const currentPageKey = this.comparablePageKey(pageUrl || pagePath, pageUrl);
     const breadcrumbChildIndexes = new Set<number>();
     for (const rawDoormat of this.asArray(payload['doormats'])) {
@@ -1035,9 +1238,16 @@ export class DoormatAnalysisService {
           .map((value) => this.cleanString(value))
           .filter((id) => elementsById.has(id)),
       );
+      const relevanceChecks = new Map(
+        this.asArray(assessment['gap_relevance_checks'])
+          .map((value) => this.asRecord(value))
+          .filter((value): value is Record<string, unknown> => value !== null)
+          .map((check) => [this.cleanString(check['element_id']), check] as const)
+          .filter(([id]) => !!id),
+      );
       const missingElements = this.asArray(assessment['missing_important_element_ids'])
         .map((value) => this.cleanString(value))
-        .filter((id, index, ids) => !!id && ids.indexOf(id) === index && importantIds.has(id) && !coveredIds.has(id))
+        .filter((id, index, ids) => !!id && ids.indexOf(id) === index && importantIds.has(id) && !coveredIds.has(id) && this.passesContentGapRelevanceCheck(relevanceChecks.get(id)))
         .map((id) => elementsById.get(id))
         .filter((element): element is Record<string, unknown> => !!element)
         .filter((element) => !this.isDestinationContentGapNoise(summary, element));
@@ -1083,8 +1293,20 @@ export class DoormatAnalysisService {
     if (this.isDestinationElementCovered(summary, type, text)) return true;
     if (type === 'intro' && this.isLifecycleStatusElement(text) && !this.hasDecisionCriticalText(text)) return true;
     if (type === 'h2') return this.isLifecycleStatusElement(text) || !this.hasDecisionCriticalText(text);
-    if (type === 'doormat') return !this.hasDecisionCriticalText(text);
+    if (type === 'doormat') return false;
     return false;
+  }
+
+  private passesContentGapRelevanceCheck(check?: Record<string, unknown>): boolean {
+    if (!check) return false;
+    return (
+      CONTENT_GAP_ELIGIBLE_INFORMATION_ROLES.has(this.cleanString(check['information_role'])) &&
+      check['represented_by_doormat'] === false &&
+      check['required_before_navigation'] === true &&
+      check['changes_destination_choice'] === true &&
+      this.cleanString(check['decision']) === 'content-gap' &&
+      !!this.cleanString(check['reason'])
+    );
   }
 
   private isDestinationElementCovered(summary: DoormatSummary, type: string, text: string): boolean {
@@ -1233,7 +1455,7 @@ export class DoormatAnalysisService {
     return findings;
   }
 
-  private validateModelResponse(responseText: string, analysis: DoormatAnalysis, taxonomy: DoormatTaxonomy): DoormatResponseValidation {
+  private validateModelResponse(responseText: string, analysis: DoormatAnalysis, taxonomy: DoormatTaxonomy, payload: Record<string, unknown>): DoormatResponseValidation {
     const errors: string[] = [];
     const parsed = this.parseJson(responseText);
     const root = this.asRecord(parsed);
@@ -1258,6 +1480,12 @@ export class DoormatAnalysisService {
       'unavailable',
     ]);
     const expectedIndexes = new Set(analysis.summaries.map((summary) => summary.index));
+    const payloadDoormatsByIndex = new Map<number, Record<string, unknown>>();
+    for (const rawPayloadDoormat of this.asArray(payload['doormats'])) {
+      const payloadDoormat = this.asRecord(rawPayloadDoormat);
+      const payloadIndex = this.toPositiveInteger(payloadDoormat?.['doormatIndex']);
+      if (payloadDoormat && payloadIndex) payloadDoormatsByIndex.set(payloadIndex, payloadDoormat);
+    }
     const seenIndexes = new Set<number>();
 
     for (const rawDoormat of this.asArray(root['doormats'])) {
@@ -1302,7 +1530,7 @@ export class DoormatAnalysisService {
       if (!contentAssessment) {
         errors.push(`Doormat ${doormatIndex} is missing destination_content_assessment.`);
       } else {
-        for (const field of ['important_element_ids', 'covered_element_ids', 'missing_important_element_ids']) {
+        for (const field of ['important_element_ids', 'covered_element_ids', 'missing_important_element_ids', 'gap_relevance_checks']) {
           if (!Array.isArray(contentAssessment[field])) errors.push(`Doormat ${doormatIndex} destination_content_assessment is missing ${field}.`);
         }
         const importantIds = new Set(
@@ -1315,10 +1543,62 @@ export class DoormatAnalysisService {
             .map((value) => this.cleanString(value))
             .filter(Boolean),
         );
-        for (const id of this.asArray(contentAssessment['missing_important_element_ids'])
-          .map((value) => this.cleanString(value))
-          .filter(Boolean)) {
+        const payloadDoormat = payloadDoormatsByIndex.get(doormatIndex);
+        const destinationContext = this.asRecord(payloadDoormat?.['destinationContext']);
+        const introIds = new Set(
+          this.asArray(destinationContext?.['elements'])
+            .map((value) => this.asRecord(value))
+            .filter((value): value is Record<string, unknown> => value !== null && this.cleanString(value['type']) === 'intro')
+            .map((value) => this.cleanString(value['id']))
+            .filter(Boolean),
+        );
+        if (introIds.size && ![...importantIds].some((id) => introIds.has(id))) {
+          errors.push(`Doormat ${doormatIndex} must evaluate at least one representative destination intro element.`);
+        }
+        const missingIds = new Set(
+          this.asArray(contentAssessment['missing_important_element_ids'])
+            .map((value) => this.cleanString(value))
+            .filter(Boolean),
+        );
+        for (const id of missingIds) {
           if (!importantIds.has(id) || coveredIds.has(id)) errors.push(`Doormat ${doormatIndex} has an invalid missing destination element: ${id}.`);
+        }
+
+        const checksByElementId = new Map<string, Record<string, unknown>>();
+        for (const rawCheck of this.asArray(contentAssessment['gap_relevance_checks'])) {
+          const check = this.asRecord(rawCheck);
+          if (!check) {
+            errors.push(`Doormat ${doormatIndex} contains an invalid content-gap relevance check.`);
+            continue;
+          }
+          const elementId = this.cleanString(check['element_id']);
+          if (!elementId || !importantIds.has(elementId) || coveredIds.has(elementId)) {
+            errors.push(`Doormat ${doormatIndex} contains a content-gap relevance check for an invalid element: ${elementId || '(empty)'}.`);
+            continue;
+          }
+          if (checksByElementId.has(elementId)) errors.push(`Doormat ${doormatIndex} contains duplicate content-gap relevance checks for ${elementId}.`);
+          checksByElementId.set(elementId, check);
+          if (!CONTENT_GAP_INFORMATION_ROLES.has(this.cleanString(check['information_role']))) {
+            errors.push(`Doormat ${doormatIndex} has an invalid information role for ${elementId}.`);
+          }
+          for (const field of ['represented_by_doormat', 'required_before_navigation', 'changes_destination_choice']) {
+            if (typeof check[field] !== 'boolean') errors.push(`Doormat ${doormatIndex} content-gap relevance check for ${elementId} is missing ${field}.`);
+          }
+          if (!CONTENT_GAP_DECISIONS.has(this.cleanString(check['decision']))) {
+            errors.push(`Doormat ${doormatIndex} has an invalid content-gap decision for ${elementId}.`);
+          }
+          if (!this.cleanString(check['reason'])) errors.push(`Doormat ${doormatIndex} has no content-gap self-check reason for ${elementId}.`);
+        }
+
+        const candidateIds = [...importantIds].filter((id) => !coveredIds.has(id));
+        for (const id of candidateIds) {
+          if (!checksByElementId.has(id)) errors.push(`Doormat ${doormatIndex} is missing the content-gap relevance check for ${id}.`);
+        }
+        for (const id of candidateIds) {
+          const passes = this.passesContentGapRelevanceCheck(checksByElementId.get(id));
+          if (missingIds.has(id) !== passes) {
+            errors.push(`Doormat ${doormatIndex} missing destination element ${id} does not match its content-gap relevance check.`);
+          }
         }
       }
 
@@ -1404,6 +1684,261 @@ export class DoormatAnalysisService {
     if (!removedCount) return responseText;
     console.info('[Doormat analysis] Ignored model-returned issues owned by deterministic analysis.', { removedCount });
     return JSON.stringify(root);
+  }
+
+  private async repairIncompleteIssueFields(responseText: string, summaries: DoormatSummary[], taxonomy: DoormatTaxonomy, preferredModel?: string): Promise<string> {
+    const root = this.asRecord(this.parseJson(responseText));
+    if (!root) return responseText;
+    const taxonomyIds = new Set((taxonomy.issue_categories ?? []).map((category) => this.cleanString(category.id)).filter(Boolean));
+    const summariesByIndex = new Map(summaries.map((summary) => [summary.index, summary]));
+    const targets: Array<{
+      targetType: 'section' | 'doormat';
+      issue: Record<string, unknown>;
+      issueId: string;
+      sectionIndex?: number;
+      doormatIndex?: number;
+      missingEvidence: boolean;
+      missingRecommendation: boolean;
+      summary?: DoormatSummary;
+    }> = [];
+    const addTarget = (targetType: 'section' | 'doormat', issue: Record<string, unknown>, sectionIndex?: number, doormatIndex?: number): void => {
+      const issueId = this.cleanString(issue['issue_category']);
+      if (!taxonomyIds.has(issueId) || LOCALLY_DERIVED_ISSUE_IDS.has(issueId) || !this.normalizeSeverity(issue['severity'])) return;
+      const missingEvidence = !this.hasUsableIssueText(issue['evidence']);
+      const missingRecommendation = !this.hasUsableIssueText(issue['recommendation']);
+      if (!missingEvidence && !missingRecommendation) return;
+      targets.push({
+        targetType,
+        issue,
+        issueId,
+        sectionIndex,
+        doormatIndex,
+        missingEvidence,
+        missingRecommendation,
+        summary: doormatIndex ? summariesByIndex.get(doormatIndex) : undefined,
+      });
+    };
+    for (const rawIssue of this.asArray(root['section_issues'])) {
+      const issue = this.asRecord(rawIssue);
+      if (issue) addTarget('section', issue, this.toPositiveInteger(issue['section_index']) ?? undefined);
+    }
+    for (const rawDoormat of this.asArray(root['doormats'])) {
+      const doormat = this.asRecord(rawDoormat);
+      const doormatIndex = this.toPositiveInteger(doormat?.['doormat_index']);
+      if (!doormat || !doormatIndex) continue;
+      const summary = summariesByIndex.get(doormatIndex);
+      for (const rawIssue of this.asArray(doormat['issues'])) {
+        const issue = this.asRecord(rawIssue);
+        if (issue) addTarget('doormat', issue, summary?.sectionIndex, doormatIndex);
+      }
+    }
+    if (!targets.length) return responseText;
+
+    try {
+      const repairResponse = await this.openRouter.sendMessages(
+        [
+          {
+            role: 'system',
+            content: [
+              'You repair incomplete topic doormat issue fields. Return JSON only.',
+              'Fill only the missing evidence and/or recommendation fields.',
+              'Do not add, remove, reclassify, reinterpret, or reorder issues.',
+              'Do not use empty strings, dash-only placeholders, n/a, or generic filler.',
+              'Write evidence and recommendations in English and ground them only in the supplied context.',
+            ].join('\n'),
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              requiredShape:
+                '{ "repairs": [{ "target_type": "doormat|section", "doormat_index": number, "section_index": number, "issue_category": string, "evidence": string, "recommendation": string }] }',
+              incompleteIssues: targets.map((target) => ({
+                target_type: target.targetType,
+                doormat_index: target.doormatIndex,
+                section_index: target.sectionIndex,
+                issue_category: target.issueId,
+                missing_evidence: target.missingEvidence,
+                missing_recommendation: target.missingRecommendation,
+                current_issue: target.issue,
+                doormat_context: target.summary
+                  ? {
+                      linkText: target.summary.linkText,
+                      href: target.summary.href,
+                      description: target.summary.description,
+                      sectionTitle: target.summary.sectionTitle,
+                    }
+                  : null,
+              })),
+            }),
+          },
+        ],
+        preferredModel,
+        0,
+      );
+      const repairRoot = this.asRecord(this.parseJson(repairResponse.choices?.[0]?.message?.content ?? ''));
+      const repairs = this.asArray(repairRoot?.['repairs']);
+      for (const rawRepair of repairs) {
+        const repair = this.asRecord(rawRepair);
+        if (!repair) continue;
+        const targetType = this.cleanString(repair['target_type']) === 'section' ? 'section' : 'doormat';
+        const issueId = this.cleanString(repair['issue_category']);
+        const doormatIndex = this.toPositiveInteger(repair['doormat_index']);
+        const sectionIndex = this.toPositiveInteger(repair['section_index']);
+        const target = targets.find(
+          (candidate) =>
+            candidate.targetType === targetType && candidate.issueId === issueId && candidate.doormatIndex === doormatIndex && (targetType === 'doormat' || candidate.sectionIndex === sectionIndex),
+        );
+        if (!target) continue;
+        if (target.missingEvidence && this.hasUsableIssueText(repair['evidence'])) target.issue['evidence'] = this.cleanString(repair['evidence']);
+        if (target.missingRecommendation && this.hasUsableIssueText(repair['recommendation'])) target.issue['recommendation'] = this.cleanString(repair['recommendation']);
+      }
+    } catch (error) {
+      console.warn('[Doormat analysis] Targeted issue-field repair failed.', error);
+    }
+
+    for (const target of targets) {
+      if (!this.hasUsableIssueText(target.issue['evidence'])) target.issue['evidence'] = 'No AI evidence was received.';
+      if (!this.hasUsableIssueText(target.issue['recommendation'])) target.issue['recommendation'] = 'No AI recommendation was received.';
+    }
+    return JSON.stringify(root);
+  }
+
+  private hasUsableIssueText(value: unknown): boolean {
+    const text = this.cleanString(value);
+    return !!text && !/^(?:[-\u2013\u2014]+|n\/?a|not applicable|null|undefined)$/i.test(text);
+  }
+
+  private async repairDescriptionRepeatDecisions(responseText: string, analysis: DoormatAnalysis, preferredModel?: string): Promise<string> {
+    const root = this.asRecord(this.parseJson(responseText));
+    if (!root) return responseText;
+    const doormatsByIndex = new Map<number, Record<string, unknown>>();
+    for (const rawDoormat of this.asArray(root['doormats'])) {
+      const doormat = this.asRecord(rawDoormat);
+      const index = this.toPositiveInteger(doormat?.['doormat_index']);
+      if (doormat && index) doormatsByIndex.set(index, doormat);
+    }
+    const candidates = analysis.summaries.flatMap((summary) => {
+      const doormat = doormatsByIndex.get(summary.index);
+      if (!doormat) return [];
+      const existingIssue = this.asArray(doormat['issues']).some((rawIssue) => this.cleanString(this.asRecord(rawIssue)?.['issue_category']) === 'description-repeats-link-text');
+      const decision = this.asArray(doormat['issue_decisions'])
+        .map((rawDecision) => this.asRecord(rawDecision))
+        .find((item) => this.cleanString(item?.['issue_id']) === 'description-repeats-link-text');
+      if (existingIssue || this.cleanString(decision?.['decision']) === 'applies') return [];
+      const overlap = this.getDescriptionRepeatCandidate(summary);
+      return overlap ? [{ summary, doormat, decision, overlap }] : [];
+    });
+    if (!candidates.length) return responseText;
+
+    try {
+      const response = await this.openRouter.sendMessages(
+        [
+          {
+            role: 'system',
+            content: [
+              'You repair only topic doormat description-repetition decisions. Return JSON only.',
+              'Do not re-analyze unrelated doormats or issues.',
+              'Confirm applies only when the description substantially restates the link text and adds little distinct decision-making information.',
+              'If applies, include a complete description-repeats-link-text issue with description, evidence, recommendation, and severity.',
+            ].join('\n'),
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              requiredShape: '{ "repairs": [{ "doormat_index": number, "decision": "applies|does_not_apply|not_applicable", "reason": string, "issue": object }] }',
+              candidates: candidates.map((candidate) => ({
+                doormat_index: candidate.summary.index,
+                link_text: candidate.summary.linkText,
+                description: candidate.summary.description,
+                current_decision: this.cleanString(candidate.decision?.['decision']) || 'missing',
+                current_reason: this.cleanString(candidate.decision?.['reason']),
+                overlap_tokens: candidate.overlap.tokens,
+                local_guardrail_reason: candidate.overlap.reason,
+              })),
+            }),
+          },
+        ],
+        preferredModel,
+        0,
+      );
+      const repairRoot = this.asRecord(this.parseJson(response.choices?.[0]?.message?.content ?? ''));
+      for (const rawRepair of this.asArray(repairRoot?.['repairs'])) {
+        const repair = this.asRecord(rawRepair);
+        const index = this.toPositiveInteger(repair?.['doormat_index']);
+        const candidate = candidates.find((item) => item.summary.index === index);
+        const decisionValue = this.cleanString(repair?.['decision']);
+        if (!candidate || !new Set(['applies', 'does_not_apply', 'not_applicable']).has(decisionValue)) continue;
+        this.upsertIssueDecision(candidate.doormat, {
+          issue_id: 'description-repeats-link-text',
+          decision: decisionValue,
+          reason: this.cleanString(repair?.['reason']),
+        });
+        if (decisionValue !== 'applies') continue;
+        const issue = this.asRecord(repair?.['issue']);
+        if (!issue) continue;
+        issue['issue_category'] = 'description-repeats-link-text';
+        if (!this.cleanString(issue['description']) || !this.hasUsableIssueText(issue['evidence']) || !this.hasUsableIssueText(issue['recommendation']) || !this.normalizeSeverity(issue['severity']))
+          continue;
+        const issues = this.asArray(candidate.doormat['issues']);
+        issues.push(issue);
+        candidate.doormat['issues'] = issues;
+      }
+    } catch (error) {
+      console.warn('[Doormat analysis] Targeted repetition-decision repair failed.', error);
+    }
+    return JSON.stringify(root);
+  }
+
+  private upsertIssueDecision(doormat: Record<string, unknown>, decision: Record<string, unknown>): void {
+    const decisions = this.asArray(doormat['issue_decisions']);
+    const index = decisions.findIndex((rawDecision) => this.cleanString(this.asRecord(rawDecision)?.['issue_id']) === this.cleanString(decision['issue_id']));
+    if (index >= 0) decisions[index] = decision;
+    else decisions.push(decision);
+    doormat['issue_decisions'] = decisions;
+  }
+
+  private getDescriptionRepeatCandidate(summary: DoormatSummary): { reason: string; tokens: string[] } | null {
+    const linkTokens = this.getDescriptionRepeatTokens(summary.linkText);
+    const descriptionTokens = this.getDescriptionRepeatTokens(summary.description);
+    if (linkTokens.length < 2 || descriptionTokens.length < 2) return null;
+    const linkSet = new Set(linkTokens);
+    const overlap = descriptionTokens.filter((token) => linkSet.has(token));
+    const distinct = descriptionTokens.filter((token) => !linkSet.has(token));
+    if (overlap.length >= 2 && overlap.length / descriptionTokens.length >= 0.67 && overlap.length / linkTokens.length >= 0.4 && distinct.length <= 1) {
+      return { reason: 'The description has high token overlap with the link text and adds little distinct information.', tokens: overlap };
+    }
+    return null;
+  }
+
+  private getDescriptionRepeatTokens(value: string): string[] {
+    const extraStopWords = new Set([
+      'find',
+      'learn',
+      'information',
+      'info',
+      'about',
+      'how',
+      'what',
+      'when',
+      'where',
+      'why',
+      'savoir',
+      'renseignement',
+      'renseignements',
+      'informations',
+      'comment',
+      'quand',
+      'quoi',
+      'ou',
+      'pourquoi',
+    ]);
+    return [
+      ...new Set(
+        this.normalizeDestinationText(value)
+          .split(/\s+/)
+          .filter((token) => token.length > 2 && !this.destinationStopWords.has(token) && !extraStopWords.has(token)),
+      ),
+    ];
   }
 
   private normalizeIssueCategoryKey(value: unknown): string {
@@ -1568,10 +2103,11 @@ export class DoormatAnalysisService {
     }
   }
 
-  private storeAnalysis(sourceHtml: string, pagePath: string, issues: DoormatFinding[], model?: string, usedLocalFallback = false): DoormatIssuesReport {
+  private storeAnalysis(sourceHtml: string, pagePath: string, issues: DoormatFinding[], model?: string, usedLocalFallback = false, failedModelSectionIndexes: number[] = []): DoormatIssuesReport {
     const report: DoormatIssuesReport = {
-      validationVersion: DOORMAT_ANALYSIS_VERSION,
       usedLocalFallback,
+      partialModelFallback: !usedLocalFallback && failedModelSectionIndexes.length > 0,
+      failedModelSectionIndexes,
       analyzedHtmlHash: hashString(sourceHtml),
       analyzedAt: new Date().toISOString(),
       model,

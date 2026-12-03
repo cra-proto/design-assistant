@@ -52,6 +52,7 @@ export class DoormatsComponent {
   protected readonly hasAnalysis = signal(false);
   protected readonly analysisCurrent = signal(false);
   protected readonly usedLocalFallback = signal(false);
+  protected readonly failedModelSectionIndexes = signal<number[]>([]);
   private readonly modelIssueCount = signal(0);
   private readonly frenchReportComplete = signal(false);
   private handledAnalysisTrigger = 0;
@@ -113,6 +114,7 @@ export class DoormatsComponent {
       this.hasAnalysis.set(cached !== null);
       this.analysisCurrent.set(cached?.isCurrent ?? false);
       this.usedLocalFallback.set(cached?.usedLocalFallback ?? false);
+      this.failedModelSectionIndexes.set(cached?.failedModelSectionIndexes ?? []);
       this.error.set(null);
       untracked(() => this.emitState());
       if (analysisTrigger > this.handledAnalysisTrigger) {
@@ -157,6 +159,7 @@ export class DoormatsComponent {
       this.hasAnalysis.set(false);
       this.analysisCurrent.set(false);
       this.usedLocalFallback.set(false);
+      this.failedModelSectionIndexes.set([]);
       this.modelIssueCount.set(0);
       this.frenchReportComplete.set(false);
     } catch (error) {

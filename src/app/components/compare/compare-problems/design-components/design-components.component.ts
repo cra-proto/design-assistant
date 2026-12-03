@@ -126,7 +126,7 @@ export class DesignComponentsComponent {
       }
       if (cachedDoormats) {
         const reportKey = `${pagePath}\u0000${cachedDoormats.analyzedAt}`;
-        if (reportKey !== this.autoExpandedDoormatReportKey) {
+        if (rows.some((row) => row.id === 'doormats') && reportKey !== this.autoExpandedDoormatReportKey) {
           this.autoExpandedDoormatReportKey = reportKey;
           this.expandedRows = { ...this.expandedRows, doormats: true };
         }
@@ -136,7 +136,7 @@ export class DesignComponentsComponent {
       const cachedAnalysis = sourceHtml && pagePath ? this.alertService.getRetainedAnalysis(sourceHtml, pagePath) : null;
       if (cachedAnalysis) {
         const reportKey = `${pagePath}\u0000${cachedAnalysis.analyzedAt}`;
-        if (reportKey !== this.autoExpandedReportKey) {
+        if (rows.some((row) => row.id === 'alerts') && reportKey !== this.autoExpandedReportKey) {
           this.autoExpandedReportKey = reportKey;
           this.expandedRows = { ...this.expandedRows, alerts: true };
         }

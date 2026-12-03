@@ -193,8 +193,9 @@ export interface DoormatIssuesTranslationData {
 }
 
 export interface DoormatIssuesReport {
-  validationVersion?: number;
   usedLocalFallback?: boolean;
+  partialModelFallback?: boolean;
+  failedModelSectionIndexes?: number[];
   analyzedHtmlHash: string;
   analyzedAt: string;
   model?: string;

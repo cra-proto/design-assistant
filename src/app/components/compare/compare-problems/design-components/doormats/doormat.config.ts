@@ -15,6 +15,7 @@ export interface DoormatSummary {
   headingLevel: number | null;
   itemLinkCount: number;
   fieldflowLinkCount: number;
+  fieldflowPrompt: string;
   headingLinkCount: number;
   descriptionLinkCount: number;
   hasSplitHeadingLink: boolean;

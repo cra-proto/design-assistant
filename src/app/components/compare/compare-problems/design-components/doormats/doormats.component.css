@@ -90,8 +90,9 @@
 .length-evidence-list li {
   align-items: center;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.35rem;
+  white-space: nowrap;
 }
 
 .length-evidence-metric {
@@ -106,4 +107,11 @@
   color: var(--p-text-muted-color, #666);
   font-size: 0.875em;
   margin-top: 0.15rem;
+}
+
+@media (max-width: 575px) {
+  .length-evidence-list li {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
 }

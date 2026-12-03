@@ -1167,6 +1167,7 @@
 	"problems.doormats.sectionHeading": "Section {{number}} : {{title}}",
 	"problems.doormats.sectionIssuesHeading": "Problèmes au niveau de la section",
 	"problems.doormats.localFallback": "La réponse de l'IA était indisponible ou incomplète. Ce rapport enregistré contient uniquement les vérifications déterministes locales.",
+	"problems.doormats.partialFallback": "L'analyse par IA n'était pas disponible pour les sections {{sections}}. Les résultats d'IA réussis des autres sections et les vérifications déterministes locales sont toujours inclus.",
 	"problems.doormats.noIssuesDeterministic": "Aucun problème déterministe lié aux menus d'accueil thématiques n'a été relevé. Exécutez l'analyse complète pour vérifier les problèmes éditoriaux et liés au contexte de destination.",
 	"problems.doormats.noIssuesFullAnalysis": "L'analyse complète des menus d'accueil thématiques n'a relevé aucun problème.",
 	"problems.doormats.noneFound": "Aucun menu d'accueil thématique n'a été trouvé dans la page modifiée.",

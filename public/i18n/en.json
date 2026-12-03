@@ -1167,6 +1167,7 @@
 	"problems.doormats.sectionHeading": "Section {{number}}: {{title}}",
 	"problems.doormats.sectionIssuesHeading": "Section-level issues",
 	"problems.doormats.localFallback": "The AI response was unavailable or incomplete. This saved report contains deterministic local checks only.",
+	"problems.doormats.partialFallback": "AI analysis was unavailable for section(s) {{sections}}. Successful AI results from other sections and deterministic local checks are still included.",
 	"problems.doormats.noIssuesDeterministic": "No deterministic topic doormat issues were identified. Run the full analysis to check editorial and destination-context issues.",
 	"problems.doormats.noIssuesFullAnalysis": "The complete topic doormat analysis found no issues.",
 	"problems.doormats.noneFound": "No topic doormats were found in the modified page.",

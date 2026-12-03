@@ -265,6 +265,44 @@ Use this skill for issue analysis of topic doormat sets.
 - Do not treat every destination H2 as important. Secondary navigation,
   supporting details, and information users can reasonably discover after
   choosing the destination are not content gaps.
+- For topic and subway destinations, the supplied elements may include both
+  introductory paragraphs and destination navigation choices. Select only a
+  small, representative set of primary reasons someone might choose the
+  destination. Do not require the source doormat to reproduce every destination
+  section or navigation choice.
+- Whenever destination intro elements are supplied, include at least one
+  \`intro-*\` ID in \`important_element_ids\`. Choose the intro candidate that best
+  explains the broad destination subject or purpose. Do not choose an alert,
+  deadline, former name, lifecycle notice, or administrative paragraph when a
+  more representative purpose paragraph is available. This requirement forces
+  evaluation of the best intro candidate; it does not mean that the intro must
+  be missing from the source doormat.
+- Judge whether the complete visible source doormat gives representative
+  information scent: it should reflect what is on the destination and the
+  important reasons someone may want to select it. The link name can contribute
+  destination context, while the description can focus its limited characters
+  on useful things people can do or learn. Do not require both a definition and
+  a task summary when the combined doormat already supports an informed choice.
+- For every important element that is not covered by the visible doormat,
+  return exactly one \`gap_relevance_checks\` item. Classify its information role,
+  then explicitly determine whether the detail is already represented, is
+  required before navigation, and changes whether the reader should choose the
+  destination.
+  Administrative context, supporting details, and procedures that users
+  normally learn after clicking are not content gaps.
+- Treat the complete visible doormat as evidence when deciding
+  \`represented_by_doormat\`: its link text, description, labels, and any supplied
+  \`fieldflowPrompt\`. The existence of a Fieldflow dropdown does not automatically
+  mean destination information is covered. Judge whether the link text,
+  description, labels, and dropdown prompt together give enough at-a-scan
+  information to decide whether to use the doormat and its dropdown.
+- Set \`decision\` to \`content-gap\` only when \`represented_by_doormat\` is
+  false, \`required_before_navigation\` is true,
+  \`changes_destination_choice\` is true, and \`information_role\` is
+  \`destination-purpose\`, \`audience-or-eligibility\`, or
+  \`scope-or-precondition\`. Otherwise use \`not-a-content-gap\` or
+  \`uncertain\`. The \`missing_important_element_ids\` array must contain
+  exactly the element IDs whose relevance check results in \`content-gap\`.
 - For doormats about a benefit, program, credit, rebate, payment, allowance,
   relief measure, service, form, or tool, do not require the doormat to list
   every expected destination facet such as who is eligible, what the program
@@ -287,10 +325,12 @@ Use this skill for issue analysis of topic doormat sets.
   for whether it explains the destination page's broad subject, purpose, or
   task, not whether it repeats the label.
 - When the link text is a program, benefit, credit, rebate, payment, allowance,
-  or relief name, do not treat the name alone as covering a destination intro
-  that explains what the program or benefit was or is. If the doormat
-  description only gives status, timing, eligibility, or residual filing
-  context, mark the intro explanation as missing.
+  or relief name, do not automatically treat the name as either sufficient or
+  insufficient. Judge the link name, labels, description, and Fieldflow prompt
+  together. A description focused on status, timing, eligibility, or residual
+  filing context is acceptable when that focus still represents a primary
+  reason to choose the destination; report a gap only when the combined doormat
+  is materially too narrow to represent the destination.
 - When \`destinationContext.status\` is not \`available\`, return empty arrays for
   all destination content assessment fields.
 - Do not return \`description-missing-needed-information\`. AIDA reports that
@@ -532,11 +572,13 @@ taxonomy or schema.`,
             "required": [
               "important_element_ids",
               "covered_element_ids",
-              "missing_important_element_ids"
+              "missing_important_element_ids",
+              "gap_relevance_checks"
             ],
             "properties": {
               "important_element_ids": {
                 "type": "array",
+                "description": "Important destination elements. When intro elements are supplied, include the best representative intro candidate.",
                 "uniqueItems": true,
                 "items": {
                   "type": "string",
@@ -557,6 +599,57 @@ taxonomy or schema.`,
                 "items": {
                   "type": "string",
                   "pattern": "^(intro|h2|doormat)-[1-9][0-9]*$"
+                }
+              },
+              "gap_relevance_checks": {
+                "type": "array",
+                "description": "Exactly one self-check for every important element that is not covered by the visible doormat.",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "element_id",
+                    "information_role",
+                    "represented_by_doormat",
+                    "required_before_navigation",
+                    "changes_destination_choice",
+                    "decision",
+                    "reason"
+                  ],
+                  "properties": {
+                    "element_id": {
+                      "type": "string",
+                      "pattern": "^(intro|h2|doormat)-[1-9][0-9]*$"
+                    },
+                    "information_role": {
+                      "type": "string",
+                      "enum": [
+                        "destination-purpose",
+                        "audience-or-eligibility",
+                        "scope-or-precondition",
+                        "procedure-after-click",
+                        "administrative-context",
+                        "supporting-detail",
+                        "uncertain"
+                      ]
+                    },
+                    "represented_by_doormat": {
+                      "type": "boolean"
+                    },
+                    "required_before_navigation": {
+                      "type": "boolean"
+                    },
+                    "changes_destination_choice": {
+                      "type": "boolean"
+                    },
+                    "decision": {
+                      "type": "string",
+                      "enum": ["content-gap", "not-a-content-gap", "uncertain"]
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
                 }
               }
             }

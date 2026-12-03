@@ -132,6 +132,12 @@
   @if (usedLocalFallback()) {
     <p-message [text]="'problems.doormats.localFallback' | translate" severity="warn" />
   }
+  @if (!usedLocalFallback() && failedModelSectionIndexes().length) {
+    <p-message
+      [text]="'problems.doormats.partialFallback' | translate: { sections: failedModelSectionIndexes().join(', ') }"
+      severity="warn"
+    />
+  }
   @if (translationUnavailable()) {
     <p-message [text]="'problems.doormats.translationUnavailable' | translate" severity="warn" />
   }

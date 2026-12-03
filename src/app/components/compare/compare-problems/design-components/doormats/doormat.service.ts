@@ -1,15 +1,6 @@
 import { Injectable } from '@angular/core';
 
-import {
-  DOORMAT_LIMITS,
-  DOORMAT_SELECTORS,
-  DoormatAnalysis,
-  DoormatFinding,
-  DoormatDeterministicIssueId,
-  DoormatPageLanguage,
-  DoormatSummary,
-  DoormatTemplate,
-} from './doormat.config';
+import { DOORMAT_LIMITS, DOORMAT_SELECTORS, DoormatAnalysis, DoormatDeterministicIssueId, DoormatFinding, DoormatPageLanguage, DoormatSummary, DoormatTemplate } from './doormat.config';
 
 interface DoormatCandidate {
   link: HTMLAnchorElement;
@@ -78,7 +69,11 @@ export class DoormatService {
 
         const descriptionElement = item?.querySelector<HTMLElement>('p') ?? null;
         const description = this.cleanText(candidate.descriptionOverride) || this.cleanElementText(descriptionElement);
-        const fieldflowLinkCount = item?.querySelectorAll('.wb-fieldflow a[href]').length ?? 0;
+        const fieldflowElement = item?.querySelector<HTMLElement>('.wb-fieldflow') ?? null;
+        const fieldflowPrompt = Array.from(fieldflowElement?.querySelectorAll<HTMLElement>('label, legend, p') ?? [])
+          .map((element) => this.cleanElementText(element))
+          .find(Boolean);
+        const fieldflowLinkCount = fieldflowElement?.querySelectorAll('a[href]').length ?? 0;
         const summary: DoormatSummary = {
           index: summaries.length + 1,
           linkText,
@@ -88,6 +83,7 @@ export class DoormatService {
           headingLevel: heading ? this.toNumber(heading.tagName.slice(1)) : null,
           itemLinkCount: item?.querySelectorAll('a[href]').length ?? 0,
           fieldflowLinkCount,
+          fieldflowPrompt: fieldflowPrompt ?? '',
           headingLinkCount,
           descriptionLinkCount: descriptionElement?.querySelectorAll('a[href]').length ?? 0,
           hasSplitHeadingLink: headingLinkCount > 1,
@@ -132,12 +128,7 @@ export class DoormatService {
 
   findDeterministicIssues(summaries: DoormatSummary[], doc?: Document, pageLanguage: DoormatPageLanguage = doc ? this.detectPageLanguage(doc) : 'en'): DoormatFinding[] {
     const findings: DoormatFinding[] = [];
-    const addDoormatFinding = (
-      summary: DoormatSummary,
-      issueId: DoormatDeterministicIssueId,
-      severity: DoormatFinding['severity'],
-      evidenceParams?: Record<string, string | number>,
-    ): void => {
+    const addDoormatFinding = (summary: DoormatSummary, issueId: DoormatDeterministicIssueId, severity: DoormatFinding['severity'], evidenceParams?: Record<string, string | number>): void => {
       findings.push({
         issueId,
         severity,
@@ -309,10 +300,7 @@ export class DoormatService {
         severity: this.getLengthMetricSeverity(oppositeCount, issueId, limit),
       });
     }
-    const severity = metricParts.reduce<DoormatFinding['severity']>(
-      (highest, part) => (this.severityRank(part.severity) > this.severityRank(highest) ? part.severity : highest),
-      'OK',
-    );
+    const severity = metricParts.reduce<DoormatFinding['severity']>((highest, part) => (this.severityRank(part.severity) > this.severityRank(highest) ? part.severity : highest), 'OK');
     return { doormatIndex: summary.sectionItemIndex || summary.index, metricParts, severity };
   }
 
@@ -389,8 +377,41 @@ export class DoormatService {
     if (token === 'US') return '';
     const base = token.normalize('NFKC').replace(/’/g, "'").toLocaleLowerCase().split("'")[0];
     return new Set([
-      'i', 'me', 'my', 'mine', 'myself', 'we', 'us', 'our', 'ours', 'ourselves', 'you', 'your', 'yours', 'yourself', 'yourselves',
-      'je', 'j', 'm', 'moi', 'mon', 'ma', 'mes', 'nous', 'notre', 'nos', 'tu', 'te', 't', 'toi', 'ton', 'ta', 'tes', 'vous', 'votre', 'vos',
+      'i',
+      'me',
+      'my',
+      'mine',
+      'myself',
+      'we',
+      'us',
+      'our',
+      'ours',
+      'ourselves',
+      'you',
+      'your',
+      'yours',
+      'yourself',
+      'yourselves',
+      'je',
+      'j',
+      'm',
+      'moi',
+      'mon',
+      'ma',
+      'mes',
+      'nous',
+      'notre',
+      'nos',
+      'tu',
+      'te',
+      't',
+      'toi',
+      'ton',
+      'ta',
+      'tes',
+      'vous',
+      'votre',
+      'vos',
     ]).has(base)
       ? token
       : '';
@@ -504,7 +525,13 @@ export class DoormatService {
 
   private extractLabels(item: HTMLElement | null): string[] {
     if (!item) return [];
-    return [...new Set(Array.from(item.querySelectorAll<HTMLElement>(DOORMAT_SELECTORS.label)).map((element) => this.cleanText(element.textContent)).filter(Boolean))];
+    return [
+      ...new Set(
+        Array.from(item.querySelectorAll<HTMLElement>(DOORMAT_SELECTORS.label))
+          .map((element) => this.cleanText(element.textContent))
+          .filter(Boolean),
+      ),
+    ];
   }
 
   private getItemIdentity(item: HTMLElement): string {
