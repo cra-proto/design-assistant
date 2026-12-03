@@ -7,6 +7,7 @@ import { TranslateService } from '@ngx-translate/core';
 import { PrimeNG } from 'primeng/config';
 
 import { environment } from '../../environments/environment';
+import { PanButton } from '../common/core/drag-pan.directive';
 import MyPreset from '../common/theme-presets/preset';
 import CustomPreset from '../common/theme-presets/preset-custom';
 import DeutanPreset from '../common/theme-presets/preset-deutan';
@@ -36,6 +37,10 @@ export class UserSettingsService {
   // Colour-code mode
   private readonly colorModeKey = 'color-mode';
   public readonly colorMode = signal<boolean>(this.getStoredColorMode());
+
+  // Pan button mode
+  private readonly panModeKey = 'pan-mode';
+  public readonly panMode = signal<PanButton>(this.getStoredPanMode());
 
   // Toolbox visibility (used by sidebar, undecided if we should surface in user settings)
   public readonly toolbox = signal<string | null>(localStorage.getItem('myToolbox') || environment.myToolbox);
@@ -163,6 +168,18 @@ export class UserSettingsService {
   public setColorMode(mode: boolean) {
     this.colorMode.set(mode);
     localStorage.setItem(this.colorModeKey, mode.toString());
+  }
+
+  /** Get pan mode */
+  private getStoredPanMode(): PanButton {
+    const stored = localStorage.getItem(this.panModeKey);
+    return stored === '0' ? 0 : 2;
+  }
+
+  /** Set pan mode */
+  public setPanMode(mode: PanButton) {
+    this.panMode.set(mode);
+    localStorage.setItem(this.panModeKey, mode.toString());
   }
 
   // UserId

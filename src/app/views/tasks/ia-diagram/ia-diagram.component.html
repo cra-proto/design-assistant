@@ -30,7 +30,7 @@
     </div>
   </div>
 
-  <div class="overflow-auto">
+  <div [aidaDragPanButton]="settingsService.panMode()" class="overflow-auto" aidaDragPan>
     <!--Toggle View-->
     <div class="flex flex-row absolute z-1 ml-4">
       <aida-settings-project [active]="!editNode" [allowLive]="true" [allowPreview]="true" [showDisplayIA]="true" [showLang]="true" [showViewIA]="true" />

@@ -20,7 +20,7 @@ import type { DoormatKey } from '../doormats/doormats.component';
 import { ProjectStateService } from '../../services/project-state.service';
 import { ColorScheme, UserSettingsService } from '../../services/user-settings.service';
 
-export type SettingsMode = 'all' | 'language' | 'theme' | 'versions' | 'autoChildren';
+export type SettingsMode = 'all' | 'language' | 'theme' | 'versions' | 'autoChildren' | 'panButton';
 
 @Component({
   selector: 'aida-settings-user',
@@ -136,6 +136,16 @@ export class SettingsUserComponent {
   protected showChildrenHelp = false;
 
   protected childPagesDoormats: DoormatKey[] = ['iaDiagram', 'addPages'];
+
+  // Pan options (only on IA diagram so far)
+  protected get selectedPanButton(): boolean {
+    return this.settingsService.panMode() === 2 ? true : false;
+  }
+
+  protected set selectedPanButton(value: boolean) {
+    const button = value === true ? 2 : 0;
+    this.settingsService.setPanMode(button);
+  }
 
   private markForTranslation() {
     marker('settings.versions.help');
