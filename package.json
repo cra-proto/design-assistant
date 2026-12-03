@@ -1,6 +1,6 @@
 {
   "name": "ai-design-assistant",
-  "version": "0.8.8",
+  "version": "0.8.9",
   "_versionFormat": "major.minor.patch",
   "scripts": {
     "start": "ng serve",
