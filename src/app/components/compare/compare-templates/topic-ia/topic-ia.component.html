@@ -41,11 +41,39 @@
       <p-tree [value]="iaResult.tree" styleClass="topic-ia-tree">
         <ng-template let-node pTemplate="default">
           <a [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
+          @if (nodeVisits(node); as visits) {
+            <span class="text-color-secondary ml-2">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
+          }
         </ng-template>
       </p-tree>
     } @else {
       <p>{{ 'editPages.templates.topicIa.noSubpages' | translate }}</p>
     }
+
+    <h2>{{ 'editPages.templates.topicIa.suggestedStructure' | translate }}</h2>
+    <p>{{ 'editPages.templates.topicIa.suggestedDescription' | translate }}</p>
+    @if (!iaResult.visitsLoaded) {
+      <p-message severity="warn" [text]="'editPages.templates.topicIa.visitsUnavailable' | translate" />
+    }
+    <div class="topic-ia-suggestions">
+      @for (section of iaResult.suggestedSections; track section.key) {
+        <section class="topic-ia-suggestion-section">
+          <h3>{{ sectionLabelKey(section) | translate }}</h3>
+          @if (section.nodes.length) {
+            <p-tree [value]="section.nodes" styleClass="topic-ia-tree topic-ia-suggestion-tree">
+              <ng-template let-node pTemplate="default">
+                <a [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
+                @if (nodeVisits(node); as visits) {
+                  <span class="text-color-secondary ml-2">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
+                }
+              </ng-template>
+            </p-tree>
+          } @else {
+            <p class="text-color-secondary m-0">{{ 'editPages.templates.topicIa.noSuggestions' | translate }}</p>
+          }
+        </section>
+      }
+    </div>
 
     <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
     @if (iaResult.brokenLinks.length) {

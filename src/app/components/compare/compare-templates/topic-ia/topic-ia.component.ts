@@ -12,7 +12,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
 import { TableModule } from 'primeng/table';
 import { TreeModule } from 'primeng/tree';
 
-import { TopicIaNodeData, TopicIaResult, TopicIaService } from '../../../../services/topic-ia.service';
+import { TopicIaNodeData, TopicIaResult, TopicIaService, TopicIaSuggestedSection } from '../../../../services/topic-ia.service';
 
 import { generateUrl } from '../../../../utilities/html/link.util';
 
@@ -73,5 +73,14 @@ export class TopicIaComponent {
 
   protected nodeUrl(node: TreeNode<TopicIaNodeData>): string {
     return node.data?.url ?? '';
+  }
+
+  protected nodeVisits(node: TreeNode<TopicIaNodeData>): string | null {
+    const visits = node.data?.visits;
+    return visits === undefined ? null : new Intl.NumberFormat('en-CA').format(visits);
+  }
+
+  protected sectionLabelKey(section: TopicIaSuggestedSection): string {
+    return `editPages.templates.topicIa.suggested.${section.key}`;
   }
 }

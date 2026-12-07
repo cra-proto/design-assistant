@@ -5,3 +5,24 @@
 :host ::ng-deep .topic-ia-tree {
   max-width: 100%;
 }
+
+.topic-ia-suggestions {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+}
+
+.topic-ia-suggestion-section {
+  border: 1px solid var(--p-content-border-color);
+  border-radius: var(--p-content-border-radius);
+  padding: 1rem;
+}
+
+.topic-ia-suggestion-section h3 {
+  margin-top: 0;
+}
+
+:host ::ng-deep .topic-ia-suggestion-tree {
+  border: 0;
+  padding: 0;
+}

@@ -8,6 +8,7 @@ export interface TopicIaNodeData {
   h1: string;
   url: string;
   originalParent?: string;
+  visits?: number;
 }
 
 export interface TopicIaBrokenLink {
@@ -27,7 +28,16 @@ export interface TopicIaResult {
   tree: TreeNode<TopicIaNodeData>[];
   breadcrumb: TopicIaBreadcrumbItem[];
   brokenLinks: TopicIaBrokenLink[];
+  suggestedSections: TopicIaSuggestedSection[];
+  visitsLoaded: boolean;
   crawledAt: string;
+}
+
+export type TopicIaSuggestedSectionKey = 'mostRequested' | 'doormats' | 'focusOn' | 'features' | 'notSuggested';
+
+export interface TopicIaSuggestedSection {
+  key: TopicIaSuggestedSectionKey;
+  nodes: TreeNode<TopicIaNodeData>[];
 }
 
 export interface TopicIaBuildOptions {
@@ -53,6 +63,9 @@ interface TopicIaCrawlState {
 export class TopicIaService {
   private readonly fetchService = inject(FetchService);
   private readonly cache = new Map<string, TopicIaResult>();
+  private readonly visitsByUrl = new Map<string, number>();
+  private readonly visitsByPath = new Map<string, number>();
+  private visitsLoadPromise?: Promise<void>;
   private readonly skipFormsAndPubs = new Set([
     'https://www.canada.ca/en/revenue-agency/services/forms-publications/forms.html',
     'https://www.canada.ca/fr/agence-revenu/services/formulaires-publications/formulaires.html',
@@ -68,12 +81,16 @@ export class TopicIaService {
 
     try {
       const tree = await this.buildIaTreeInternal([normalizedRoot], depth, undefined, state, brokenLinks, options);
+      await this.ensureVisitsLoaded();
+      this.applyVisits(tree);
       const result: TopicIaResult = {
         rootUrl: normalizedRoot,
         depth,
         tree,
         breadcrumb: state.rootBreadcrumb,
         brokenLinks,
+        suggestedSections: this.buildSuggestedSections(tree),
+        visitsLoaded: this.visitsByUrl.size > 0,
         crawledAt: new Date().toISOString(),
       };
       this.cache.set(normalizedRoot, result);
@@ -196,6 +213,109 @@ export class TopicIaService {
     } catch {
       return null;
     }
+  }
+
+  private ensureVisitsLoaded(): Promise<void> {
+    this.visitsLoadPromise ??= this.loadVisits();
+    return this.visitsLoadPromise;
+  }
+
+  private async loadVisits(): Promise<void> {
+    try {
+      const response = await fetch(new URL('visits-urls.json', document.baseURI).toString());
+      if (!response.ok) return;
+      const entries: unknown = await response.json();
+      if (!Array.isArray(entries)) return;
+
+      for (const entry of entries) {
+        if (!entry || typeof entry !== 'object') continue;
+        const typed = entry as { url?: unknown; visits?: unknown };
+        if (typeof typed.url !== 'string') continue;
+        const visits = typeof typed.visits === 'number' ? Math.round(typed.visits) : typeof typed.visits === 'string' ? this.parseVisits(typed.visits) : null;
+        if (visits === null) continue;
+        const url = /^https?:\/\//i.test(typed.url) ? typed.url : `https://${typed.url.replace(/^\/+/, '')}`;
+        const normalized = this.normalizeUrl(url);
+        this.visitsByUrl.set(normalized, visits);
+        const path = this.normalizedPath(url);
+        if (path) this.visitsByPath.set(path, visits);
+      }
+    } catch {
+      // Visits improve suggestions but should never prevent the IA crawl from completing.
+    }
+  }
+
+  private applyVisits(nodes: TreeNode<TopicIaNodeData>[]): void {
+    for (const node of nodes) {
+      const visits = this.getVisits(node.data?.url);
+      if (visits !== null && node.data) node.data.visits = visits;
+      if (node.children?.length) this.applyVisits(node.children);
+    }
+  }
+
+  private buildSuggestedSections(tree: TreeNode<TopicIaNodeData>[]): TopicIaSuggestedSection[] {
+    const root = tree[0];
+    const doormats = (root?.children ?? []).map((node) => this.cloneSuggestionNode(node));
+    const deeper: TreeNode<TopicIaNodeData>[] = [];
+    const seen = new Set<string>();
+
+    const collect = (nodes: TreeNode<TopicIaNodeData>[]): void => {
+      for (const node of nodes) {
+        const key = this.normalizeUrl(node.data?.url ?? '');
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          deeper.push(this.cloneSuggestionNode(node));
+        }
+        if (node.children?.length) collect(node.children);
+      }
+    };
+    for (const child of root?.children ?? []) collect(child.children ?? []);
+
+    const mostRequested = deeper
+      .filter((node) => node.data?.visits !== undefined)
+      .sort((a, b) => (b.data?.visits ?? 0) - (a.data?.visits ?? 0))
+      .slice(0, 6);
+    const mostRequestedUrls = new Set(mostRequested.map((node) => this.normalizeUrl(node.data?.url ?? '')));
+    const notSuggested = deeper
+      .filter((node) => !mostRequestedUrls.has(this.normalizeUrl(node.data?.url ?? '')))
+      .sort((a, b) => (b.data?.visits ?? -1) - (a.data?.visits ?? -1));
+
+    return [
+      { key: 'mostRequested', nodes: mostRequested },
+      { key: 'doormats', nodes: doormats },
+      { key: 'focusOn', nodes: [] },
+      { key: 'features', nodes: [] },
+      { key: 'notSuggested', nodes: notSuggested },
+    ];
+  }
+
+  private cloneSuggestionNode(node: TreeNode<TopicIaNodeData>): TreeNode<TopicIaNodeData> {
+    return {
+      label: node.label,
+      data: node.data ? { ...node.data } : undefined,
+      expanded: false,
+      children: [],
+    };
+  }
+
+  private getVisits(url?: string): number | null {
+    if (!url) return null;
+    const byUrl = this.visitsByUrl.get(this.normalizeUrl(url));
+    if (byUrl !== undefined) return byUrl;
+    const path = this.normalizedPath(url);
+    return path ? (this.visitsByPath.get(path) ?? null) : null;
+  }
+
+  private normalizedPath(url: string): string | null {
+    try {
+      return decodeURIComponent(new URL(this.normalizeUrl(url)).pathname).replace(/\/$/, '').toLowerCase();
+    } catch {
+      return null;
+    }
+  }
+
+  private parseVisits(value: string): number | null {
+    const parsed = Number(value.replace(/[^\d.]/g, ''));
+    return Number.isFinite(parsed) ? Math.round(parsed) : null;
   }
 
   private normalizeUrl(url: string): string {
