@@ -55,25 +55,38 @@
     @if (!iaResult.visitsLoaded) {
       <p-message severity="warn" [text]="'editPages.templates.topicIa.visitsUnavailable' | translate" />
     }
-    <div class="topic-ia-suggestions">
-      @for (section of iaResult.suggestedSections; track section.key) {
-        <section class="topic-ia-suggestion-section">
-          <h3>{{ sectionLabelKey(section) | translate }}</h3>
-          @if (section.nodes.length) {
-            <p-tree [value]="section.nodes" styleClass="topic-ia-tree topic-ia-suggestion-tree">
-              <ng-template let-node pTemplate="default">
-                <a [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
-                @if (nodeVisits(node); as visits) {
-                  <span class="text-color-secondary ml-2">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
-                }
-              </ng-template>
-            </p-tree>
-          } @else {
-            <p class="text-color-secondary m-0">{{ 'editPages.templates.topicIa.noSuggestions' | translate }}</p>
-          }
-        </section>
-      }
-    </div>
+    <p class="flex align-items-center gap-2 text-color-secondary"><i class="pi pi-arrows-alt"></i>{{ 'editPages.templates.topicIa.dragInstructions' | translate }}</p>
+    <p-tree
+      [value]="suggestionTree()"
+      [draggableNodes]="true"
+      [droppableNodes]="true"
+      [validateDrop]="true"
+      (onNodeDrop)="handleSuggestionDrop($event)"
+      draggableScope="topicPageSuggestions"
+      droppableScope="topicPageSuggestions"
+      styleClass="topic-ia-tree topic-ia-suggestion-tree"
+    >
+      <ng-template let-node pTemplate="default">
+        @if (node.data?.isCategory) {
+          <span class="font-bold">{{ sectionLabelKey(node) | translate }}</span>
+          <span class="topic-ia-count ml-2">{{ node.children?.length ?? 0 }}</span>
+        } @else {
+          <span class="flex align-items-center gap-2">
+            <i class="pi pi-arrows-alt cursor-move text-color-secondary"></i>
+            <a class="ia-label" [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
+            @if (nodeVisits(node); as visits) {
+              <span class="text-color-secondary">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
+            }
+            @if (node.data?.missingFromIa) {
+              <span class="topic-ia-status-pill topic-ia-status-missing">{{ 'editPages.templates.topicIa.notInDetectedIa' | translate }}</span>
+            }
+            @if (node.data?.currentSection && ['move', 'remove', 'missingIaMove'].includes(node.data?.diffState)) {
+              <span class="topic-ia-badge">{{ 'editPages.templates.topicIa.previouslyIn' | translate: { section: (previousSectionLabelKey(node) | translate) } }}</span>
+            }
+          </span>
+        }
+      </ng-template>
+    </p-tree>
 
     <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
     @if (iaResult.brokenLinks.length) {

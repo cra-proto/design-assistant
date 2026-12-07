@@ -1,0 +1,128 @@
+import { inject, Injectable } from '@angular/core';
+
+import { DoormatService } from '../components/compare/compare-problems/design-components/doormats/doormat.service';
+import { DoormatTemplateNormalizerService } from '../components/compare/compare-problems/design-components/doormats/doormat-template-normalizer.service';
+
+export type TopicPageCurrentSection = 'mostRequested' | 'doormats' | 'focusOn' | 'features';
+
+export interface TopicPageCurrentLink {
+  section: TopicPageCurrentSection;
+  label: string;
+  description?: string;
+}
+
+export interface TopicPageSectionExtraction {
+  isTopicPage: boolean;
+  sections: Map<string, TopicPageCurrentLink>;
+}
+
+@Injectable({ providedIn: 'root' })
+export class TopicPageSectionExtractorService {
+  private readonly doormatService = inject(DoormatService);
+  private readonly templateNormalizer = inject(DoormatTemplateNormalizerService);
+
+  extract(html: string, baseUrl: string): TopicPageSectionExtraction {
+    if (!html) return { isTopicPage: false, sections: new Map() };
+    const normalizedHtml = this.templateNormalizer.normalizeLegacyDoormats(html).html;
+    const doc = this.doormatService.parseHtmlDocument(normalizedHtml);
+    if (!doc || !this.doormatService.hasCandidates(doc)) return { isTopicPage: false, sections: new Map() };
+
+    const sections = new Map<string, TopicPageCurrentLink>();
+    this.collectLinks(doc.querySelectorAll('.gc-most-requested'), 'mostRequested', baseUrl, sections);
+    this.collectLinks(doc.querySelectorAll('.gc-srvinfo'), 'doormats', baseUrl, sections);
+    const focus = this.findFocusOnContainer(doc);
+    if (focus) this.collectLinks([focus], 'focusOn', baseUrl, sections);
+    const features = this.findFeaturesContainer(doc);
+    if (features) this.collectLinks([features], 'features', baseUrl, sections);
+    return { isTopicPage: true, sections };
+  }
+
+  private collectLinks(
+    containers: Iterable<Element>,
+    section: TopicPageCurrentSection,
+    baseUrl: string,
+    result: Map<string, TopicPageCurrentLink>,
+  ): void {
+    for (const container of containers) {
+      container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
+        if (section === 'features' && this.isSocialMediaLink(link, baseUrl)) return;
+        const href = link.getAttribute('href');
+        if (!href || href.startsWith('#')) return;
+        const url = this.resolveUrl(href, baseUrl);
+        if (!url) return;
+        result.set(this.normalizeUrl(url), {
+          section,
+          label: this.linkLabel(link, section) || href,
+          description: section === 'doormats' ? this.doormatDescription(link) : section === 'features' ? this.featureDescription(link) : undefined,
+        });
+      });
+    }
+  }
+
+  private findFocusOnContainer(doc: Document): Element | null {
+    const heading = Array.from(doc.querySelectorAll('h2')).find((item) => /^(focus on|en vedette)$/i.test(this.cleanText(item.textContent)));
+    return heading?.closest('.well') ?? heading?.parentElement ?? null;
+  }
+
+  private findFeaturesContainer(doc: Document): Element | null {
+    const byClass = doc.querySelector('section.gc-features');
+    if (byClass) return byClass;
+    const heading = Array.from(doc.querySelectorAll('h2')).find((item) => /^(features|caractéristiques)$/i.test(this.cleanText(item.textContent)));
+    return heading?.closest('section') ?? null;
+  }
+
+  private linkLabel(link: Element, section: TopicPageCurrentSection): string {
+    if (section === 'features') {
+      const caption = this.cleanText(link.querySelector('figcaption')?.textContent);
+      if (caption) return caption;
+    }
+    return this.cleanText(link.textContent);
+  }
+
+  private doormatDescription(link: Element): string {
+    return this.cleanText(link.closest('.col-lg-4, .col-md-6, li')?.querySelector('p')?.textContent);
+  }
+
+  private featureDescription(link: Element): string {
+    return this.cleanText(link.querySelector('p')?.textContent);
+  }
+
+  private isSocialMediaLink(link: Element, baseUrl: string): boolean {
+    const href = link.getAttribute('href');
+    if (!href) return false;
+    try {
+      const host = new URL(href, baseUrl).hostname.toLowerCase();
+      return ['facebook.com', 'instagram.com', 'linkedin.com', 'threads.net', 'twitter.com', 'x.com', 'youtube.com'].some(
+        (domain) => host === domain || host.endsWith(`.${domain}`),
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private resolveUrl(href: string, baseUrl: string): string | null {
+    try {
+      return new URL(href, baseUrl).href;
+    } catch {
+      return null;
+    }
+  }
+
+  normalizeUrl(url: string): string {
+    try {
+      const parsed = new URL(url);
+      parsed.hash = '';
+      parsed.search = '';
+      if (parsed.hostname.toLowerCase() === 'www.canada.ca' && parsed.pathname.startsWith('/content/canadasite/')) {
+        parsed.pathname = parsed.pathname.slice('/content/canadasite'.length);
+      }
+      return parsed.toString().replace(/\/$/, '');
+    } catch {
+      return url.trim().split(/[?#]/, 1)[0].replace(/\/$/, '');
+    }
+  }
+
+  private cleanText(value: string | null | undefined): string {
+    return (value ?? '').replace(/\s+/g, ' ').trim();
+  }
+}

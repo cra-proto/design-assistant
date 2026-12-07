@@ -104,6 +104,10 @@ export class TopicIaService {
     return this.cache.get(this.normalizeUrl(rootUrl)) ?? null;
   }
 
+  getVisitsForUrl(url: string): number | null {
+    return this.getVisits(url);
+  }
+
   async isLinkedFromBreadcrumbParent(breadcrumb: TopicIaBreadcrumbItem[], pageUrl: string): Promise<boolean | null> {
     const parentUrl = breadcrumb.at(-1)?.url;
     if (!parentUrl) return null;

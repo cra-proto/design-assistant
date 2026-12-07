@@ -205,6 +205,46 @@ export interface DoormatIssuesReport {
   };
 }
 
+export type TopicPagePlanSectionKey = 'mostRequested' | 'doormats' | 'focusOn' | 'features' | 'notSuggested';
+
+export interface TopicPagePlanItem {
+  label: string;
+  url: string;
+  visits?: number;
+  description?: string;
+  originalParent?: string;
+  currentSection?: Exclude<TopicPagePlanSectionKey, 'notSuggested'>;
+  missingFromIa?: boolean;
+}
+
+export interface TopicPagePlanSection {
+  key: TopicPagePlanSectionKey;
+  items: TopicPagePlanItem[];
+}
+
+export interface TopicPageDetectedNode {
+  label: string;
+  url: string;
+  visits?: number;
+  originalParent?: string;
+  children: TopicPageDetectedNode[];
+}
+
+export interface TopicPagePlan {
+  schemaVersion: 1;
+  rootUrl: string;
+  depth: number;
+  crawledAt: string;
+  sourceLanguage: 'en' | 'fr';
+  existingTopicPage: boolean;
+  visitsLoaded: boolean;
+  breadcrumb: { label: string; url: string }[];
+  parentLinkFound: boolean | null;
+  brokenLinks: { parentUrl?: string; url: string; status: number }[];
+  detectedIa: TopicPageDetectedNode[];
+  sections: TopicPagePlanSection[];
+}
+
 // All types used by TreeNodeData
 export type TreeNodeTypes = string | number | boolean | string[] | PageTemplate | PageProblem | undefined;
 
@@ -251,6 +291,10 @@ export interface TreeNodeData {
   issueReports?: {
     en?: { alerts?: AlertIssuesReport; doormats?: DoormatIssuesReport };
     fr?: { alerts?: AlertIssuesReport; doormats?: DoormatIssuesReport };
+  };
+  // Persisted template-planning workflows shared by both languages
+  templatePlans?: {
+    topic?: TopicPagePlan;
   };
   // Approval tracking
   approved?: ApprovalData;

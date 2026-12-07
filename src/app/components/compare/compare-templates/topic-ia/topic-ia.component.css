@@ -6,23 +6,67 @@
   max-width: 100%;
 }
 
-.topic-ia-suggestions {
-  display: grid;
-  gap: 1rem;
-  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
-}
-
-.topic-ia-suggestion-section {
-  border: 1px solid var(--p-content-border-color);
-  border-radius: var(--p-content-border-radius);
-  padding: 1rem;
-}
-
-.topic-ia-suggestion-section h3 {
-  margin-top: 0;
-}
-
 :host ::ng-deep .topic-ia-suggestion-tree {
-  border: 0;
-  padding: 0;
+  max-width: 70rem;
+}
+
+:host ::ng-deep .topic-ia-suggestion-tree .p-tree-node-droppoint {
+  min-height: 0.5rem;
+}
+
+.ia-label {
+  color: var(--text-color);
+  text-decoration: none;
+}
+
+.topic-ia-count {
+  background: var(--surface-200);
+  border-radius: 1rem;
+  color: var(--text-color-secondary);
+  font-size: 0.875rem;
+  min-width: 1.75rem;
+  padding: 0.125rem 0.5rem;
+  text-align: center;
+}
+
+.topic-ia-badge {
+  background: var(--p-surface-200);
+  border-radius: 0.25rem;
+  color: var(--text-color-secondary);
+  font-size: 0.75rem;
+  padding: 0.125rem 0.375rem;
+}
+
+.topic-ia-status-pill {
+  border-radius: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.125rem 0.375rem;
+}
+
+:host ::ng-deep .topic-suggestion-match > .p-tree-node-content,
+:host ::ng-deep .topic-suggestion-missingIaMatch > .p-tree-node-content {
+  background: light-dark(var(--p-green-50), var(--p-green-900));
+}
+
+:host ::ng-deep .topic-suggestion-move > .p-tree-node-content,
+:host ::ng-deep .topic-suggestion-missingIaMove > .p-tree-node-content {
+  background: light-dark(var(--p-yellow-50), var(--p-yellow-900));
+}
+
+:host ::ng-deep .topic-suggestion-remove > .p-tree-node-content {
+  background: light-dark(var(--p-red-50), var(--p-red-900));
+}
+
+:host ::ng-deep .topic-suggestion-new > .p-tree-node-content {
+  background: light-dark(var(--p-blue-50), var(--p-blue-900));
+}
+
+.topic-ia-status-missing {
+  background: light-dark(var(--p-purple-100), var(--p-purple-800));
+  color: light-dark(var(--p-purple-900), var(--p-purple-50));
+}
+
+:host ::ng-deep .topic-suggestion-page:has(.topic-ia-status-missing) > .p-tree-node-content {
+  border-left: 0.25rem solid var(--p-purple-500);
 }

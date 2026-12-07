@@ -33,6 +33,7 @@ import {
   Project,
   ProjectPhase,
   SourceVersion,
+  TopicPagePlan,
   TreeNodeAction,
   TreeNodeData,
   TreeNodeTypes,
@@ -441,6 +442,43 @@ export class ProjectStateService {
     match.node.data.issueReports ??= {};
     const languageReports = (match.node.data.issueReports[match.lang] ??= {});
     languageReports.doormats = structuredClone(report);
+    this.project.update((project) => ({
+      ...project,
+      projectData: [...project.projectData],
+      lastModified: new Date(),
+    }));
+    return true;
+  }
+
+  public getTopicPagePlan(path: string): TopicPagePlan | null {
+    const match = this.findNodeAndLanguageByPath(path);
+    const plan = match?.node.data?.templatePlans?.topic;
+    return plan ? structuredClone(plan) : null;
+  }
+
+  public setTopicPagePlan(path: string, plan: TopicPagePlan): boolean {
+    const match = this.findNodeAndLanguageByPath(path);
+    if (!match?.node.data) {
+      console.warn(`Unable to store topic page plan: project page not found for path "${path}".`);
+      return false;
+    }
+
+    match.node.data.templatePlans ??= {};
+    match.node.data.templatePlans.topic = structuredClone(plan);
+    this.project.update((project) => ({
+      ...project,
+      projectData: [...project.projectData],
+      lastModified: new Date(),
+    }));
+    return true;
+  }
+
+  public clearTopicPagePlan(path: string): boolean {
+    const match = this.findNodeAndLanguageByPath(path);
+    const templatePlans = match?.node.data?.templatePlans;
+    if (!match?.node.data || !templatePlans?.topic) return false;
+    delete templatePlans.topic;
+    if (!Object.keys(templatePlans).length) delete match.node.data.templatePlans;
     this.project.update((project) => ({
       ...project,
       projectData: [...project.projectData],
