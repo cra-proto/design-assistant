@@ -1,16 +1,21 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { RadioButtonModule } from 'primeng/radiobutton';
 
+import { TopicIaComponent } from './topic-ia/topic-ia.component';
+
 @Component({
   selector: 'aida-compare-templates',
-  imports: [FormsModule, TranslatePipe, RadioButtonModule],
+  imports: [FormsModule, TranslatePipe, RadioButtonModule, TopicIaComponent],
   templateUrl: './compare-templates.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CompareTemplatesComponent {
+  readonly sourceHtml = input('');
+  readonly pagePath = input.required<string>();
+
   protected selectedTemplate: 'topic' = 'topic';
 }

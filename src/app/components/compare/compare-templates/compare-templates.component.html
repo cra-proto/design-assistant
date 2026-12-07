@@ -6,3 +6,7 @@
     <label class="cursor-pointer font-semibold" for="template-topic">{{ 'editPages.templates.topic' | translate }}</label>
   </div>
 </div>
+
+@if (selectedTemplate === 'topic') {
+  <aida-topic-ia [pagePath]="pagePath()" [sourceHtml]="sourceHtml()" />
+}

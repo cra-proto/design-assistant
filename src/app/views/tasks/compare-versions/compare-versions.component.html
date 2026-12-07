@@ -66,7 +66,10 @@
         <!-- Apply a template -->
         @if (showAiTools()) {
           <p-tabpanel value="4">
-            <aida-compare-templates />
+            <aida-compare-templates
+              [pagePath]="compareService.selectedPage()"
+              [sourceHtml]="(compareService.modifiedHtml() ?? compareService.originalHtml())?.html ?? ''"
+            />
           </p-tabpanel>
         }
       </p-tabpanels>

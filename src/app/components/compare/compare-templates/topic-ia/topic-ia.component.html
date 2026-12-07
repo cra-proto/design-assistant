@@ -1,0 +1,72 @@
+<div class="mt-4">
+  <p>{{ 'editPages.templates.topicIa.description' | translate }}</p>
+
+  <div class="flex flex-row flex-wrap align-items-end gap-3">
+    <div class="flex flex-column gap-1">
+      <label class="font-semibold" for="topic-ia-depth">{{ 'editPages.templates.topicIa.depth' | translate }}</label>
+      <p-inputnumber [(ngModel)]="depth" inputId="topic-ia-depth" [min]="2" [max]="6" [showButtons]="true" />
+    </div>
+    <p-button
+      [label]="'editPages.templates.topicIa.getSubpages' | translate"
+      icon="pi pi-sitemap"
+      [loading]="loading()"
+      [disabled]="!canonicalUrl()"
+      (onClick)="checkIa()"
+    />
+  </div>
+
+  @if (loading()) {
+    <p-progressbar class="block mt-3" [value]="progress()" [showValue]="false" />
+  }
+
+  @if (error()) {
+    <p-message class="block mt-3" severity="error" [text]="'editPages.templates.topicIa.error' | translate" />
+  }
+
+  @if (result(); as iaResult) {
+    @if (breadcrumb().length) {
+      <h2>{{ 'editPages.templates.topicIa.breadcrumb' | translate }}</h2>
+      <div class="flex flex-row flex-wrap align-items-center gap-3">
+        <p-breadcrumb [model]="breadcrumb()" />
+        @if (parentLinkFound() === true) {
+          <span class="flex align-items-center gap-2 text-green-600"><i class="pi pi-check-circle"></i>{{ 'editPages.templates.topicIa.parentLinkFound' | translate }}</span>
+        } @else if (parentLinkFound() === false) {
+          <span class="flex align-items-center gap-2 text-red-600"><i class="pi pi-times-circle"></i>{{ 'editPages.templates.topicIa.orphan' | translate }}</span>
+        }
+      </div>
+    }
+
+    <h2>{{ 'editPages.templates.topicIa.detectedStructure' | translate }}</h2>
+    @if (iaResult.tree.length) {
+      <p-tree [value]="iaResult.tree" styleClass="topic-ia-tree">
+        <ng-template let-node pTemplate="default">
+          <a [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
+        </ng-template>
+      </p-tree>
+    } @else {
+      <p>{{ 'editPages.templates.topicIa.noSubpages' | translate }}</p>
+    }
+
+    <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
+    @if (iaResult.brokenLinks.length) {
+      <p-table [value]="iaResult.brokenLinks" size="small" stripedRows>
+        <ng-template #header>
+          <tr>
+            <th>{{ 'editPages.templates.topicIa.parentPage' | translate }}</th>
+            <th>{{ 'editPages.templates.topicIa.brokenLink' | translate }}</th>
+            <th>{{ 'editPages.templates.topicIa.status' | translate }}</th>
+          </tr>
+        </ng-template>
+        <ng-template #body let-link>
+          <tr>
+            <td><a [href]="link.parentUrl" target="_blank" rel="noopener noreferrer">{{ link.parentUrl }}</a></td>
+            <td><a [href]="link.url" target="_blank" rel="noopener noreferrer">{{ link.url }}</a></td>
+            <td>{{ link.status }}</td>
+          </tr>
+        </ng-template>
+      </p-table>
+    } @else {
+      <p>{{ 'editPages.templates.topicIa.noBrokenLinks' | translate }}</p>
+    }
+  }
+</div>

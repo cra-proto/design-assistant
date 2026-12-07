@@ -1,0 +1,7 @@
+:host {
+  display: block;
+}
+
+:host ::ng-deep .topic-ia-tree {
+  max-width: 100%;
+}
