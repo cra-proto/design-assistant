@@ -11,6 +11,7 @@ import { CompareProblemsComponent } from '../../../components/compare/compare-pr
 import { CompareRenderedComponent } from '../../../components/compare/compare-rendered/compare-rendered.component';
 import { CompareSelectComponent } from '../../../components/compare/compare-select/compare-select.component';
 import { CompareSourceComponent } from '../../../components/compare/compare-source/compare-source.component';
+import { CompareTemplatesComponent } from '../../../components/compare/compare-templates/compare-templates.component';
 import { CompareToolsComponent } from '../../../components/compare/compare-tools/compare-tools.component';
 import { EditNodeComponent } from '../../../components/edit-node/edit-node.component';
 
@@ -24,7 +25,7 @@ import { environment } from '../../../../environments/environment';
 
 @Component({
   selector: 'aida-compare-versions',
-  imports: [FormsModule, TranslatePipe, TabsModule, CompareProblemsComponent, CompareRenderedComponent, CompareSelectComponent, CompareSourceComponent, CompareToolsComponent, EditNodeComponent],
+  imports: [FormsModule, TranslatePipe, TabsModule, CompareProblemsComponent, CompareRenderedComponent, CompareSelectComponent, CompareSourceComponent, CompareTemplatesComponent, CompareToolsComponent, EditNodeComponent],
   templateUrl: './compare-versions.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -24,6 +24,9 @@
         <p-tab value="1"><i class="pi pi-code mr-1"></i>{{ 'compare.tab.source' | translate }}</p-tab>
         <p-tab value="2" (click)="editNode = true" (keydown.enter)="editNode = true"><i class="pi pi-pen-to-square mr-1"></i>{{ 'compare.tab.editNode' | translate }}</p-tab>
         <p-tab value="3"><i class="pi pi-exclamation-triangle mr-1"></i>{{ 'compare.tab.problems' | translate }}</p-tab>
+        @if (showAiTools()) {
+          <p-tab value="4"><i class="pi pi-clone mr-1"></i>{{ 'editPages.templates._title' | translate }}</p-tab>
+        }
       </p-tablist>
       <p-tabpanels class="shadow-1">
         <!-- Rendered page -->
@@ -60,6 +63,12 @@
         <p-tabpanel value="3">
           <aida-compare-problems [afterContent]="compareService.modifiedHtml()" [beforeContent]="compareService.originalHtml()" />
         </p-tabpanel>
+        <!-- Apply a template -->
+        @if (showAiTools()) {
+          <p-tabpanel value="4">
+            <aida-compare-templates />
+          </p-tabpanel>
+        }
       </p-tabpanels>
     </p-tabs>
   </div>

@@ -1,0 +1,8 @@
+<p class="mt-0">{{ 'editPages.templates.description' | translate }}</p>
+
+<div class="flex flex-row flex-wrap gap-4" role="radiogroup" [attr.aria-label]="'editPages.templates._title' | translate">
+  <div class="flex flex-row align-items-center gap-2">
+    <p-radiobutton [(ngModel)]="selectedTemplate" inputId="template-topic" name="page-template" value="topic" />
+    <label class="cursor-pointer font-semibold" for="template-topic">{{ 'editPages.templates.topic' | translate }}</label>
+  </div>
+</div>
