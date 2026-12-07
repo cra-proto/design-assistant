@@ -22,6 +22,7 @@ import { ALERT_SEVERITY_RANK, AlertGuidanceState, computeAlertCategories, comput
 import { computeDoormatMaxSeverity, DOORMAT_SEVERITY_RANK, DoormatFinding, DoormatGuidanceState, getDoormatIssueI18nKey } from './doormats/doormat.config';
 
 import { coerceInteractiveResultLeadIns, getReportableAlertsFromHtml } from './alerts/alert-reportable.utils';
+import { generateUrl } from '../../../../utilities/html/link.util';
 
 interface GuidanceRow {
   id: 'alerts' | 'doormats';
@@ -47,7 +48,10 @@ export class DesignComponentsComponent {
   readonly afterContent = input<htmlProcessingResult>();
 
   protected readonly sourceHtml = computed(() => (this.afterContent() ?? this.beforeContent())?.html ?? '');
-  protected readonly destinationBaseUrl = computed(() => (this.beforeContent() ?? this.afterContent())?.url ?? '');
+  protected readonly destinationBaseUrl = computed(() => {
+    const pagePath = this.compareService.selectedPage();
+    return pagePath ? generateUrl(pagePath, 'live') : '';
+  });
   protected readonly doormatAnalysis = computed(() => this.doormatService.analyze(this.sourceHtml()));
   protected readonly doormatCategories = computed(() => {
     const bestSeverity = new Map<DoormatFinding['issueId'], DoormatFinding['severity']>();
