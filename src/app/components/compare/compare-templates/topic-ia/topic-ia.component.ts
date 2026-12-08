@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslatePipe } from '@ngx-translate/core';
@@ -16,6 +16,7 @@ import { TopicIaNodeData, TopicIaResult, TopicIaService, TopicIaSuggestedSection
 import { TopicPageCurrentLink, TopicPageSectionExtractorService } from '../../../../services/topic-page-section-extractor.service';
 import { ProjectStateService } from '../../../../services/project-state.service';
 import { StyleTreeNodeService } from '../../../../services/style-treenode.service';
+import { TopicPageGeneratorService } from '../../../../services/topic-page-generator.service';
 import { UserSettingsService } from '../../../../services/user-settings.service';
 
 import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanSection } from '../../../../common/data.model';
@@ -35,6 +36,7 @@ export class TopicIaComponent {
   private readonly sectionExtractor = inject(TopicPageSectionExtractorService);
   private readonly projectState = inject(ProjectStateService);
   private readonly styleTreeNodeService = inject(StyleTreeNodeService);
+  private readonly topicPageGenerator = inject(TopicPageGeneratorService);
   private readonly userSettings = inject(UserSettingsService);
   private currentSections = new Map<string, TopicPageCurrentLink>();
   private detectedLevels = new Map<string, number>();
@@ -42,9 +44,11 @@ export class TopicIaComponent {
 
   readonly sourceHtml = input('');
   readonly pagePath = input.required<string>();
+  readonly generatedHtml = output<string>();
 
   protected depth = 3;
   protected readonly loading = signal(false);
+  protected readonly generating = signal(false);
   protected readonly progress = signal(0);
   protected readonly result = signal<TopicIaResult | null>(null);
   protected readonly detectedDisplayTree = computed<TreeNode<TopicIaNodeData>[]>(() => {
@@ -182,12 +186,53 @@ export class TopicIaComponent {
       if (droppedBeforeOrAfter) return;
     }
 
+    const previousSections = this.snapshotSuggestionSections();
     event.accept?.();
+    if (!this.hasValidSuggestionStructure(this.suggestionTree())) {
+      this.suggestionTree.set(this.buildSuggestionTree(previousSections));
+      return;
+    }
+
     const category = dropOnCategory ? dropNode : (dropNode.parent as TreeNode<TopicIaEditorNodeData>);
     category.expanded = true;
     this.applySuggestionStates(this.suggestionTree());
     this.suggestionTree.set([...this.suggestionTree()]);
     this.saveTopicPagePlan();
+  }
+
+  protected generateTopicPage(): void {
+    const path = this.pagePath();
+    if (!path || !this.sourceHtml() || !this.result() || this.generating()) return;
+    this.generating.set(true);
+    try {
+      this.saveTopicPagePlan();
+      const plan = this.projectState.getTopicPagePlan(path);
+      if (!plan) return;
+      this.generatedHtml.emit(this.topicPageGenerator.generate(this.sourceHtml(), plan));
+    } finally {
+      this.generating.set(false);
+    }
+  }
+
+  private snapshotSuggestionSections(): TopicPagePlanSection[] {
+    return this.suggestionTree()
+      .filter((node) => node.data?.isCategory && node.data.sectionKey)
+      .map((category) => ({
+        key: category.data!.sectionKey!,
+        items: (category.children ?? [])
+          .filter((node) => !node.data?.isCategory)
+          .map((node) => this.planItemFromNode(node)),
+      }));
+  }
+
+  private hasValidSuggestionStructure(tree: TreeNode<TopicIaEditorNodeData>[]): boolean {
+    const expectedSections: TopicIaSuggestedSectionKey[] = ['mostRequested', 'doormats', 'focusOn', 'features', 'notSuggested'];
+    if (tree.length !== expectedSections.length) return false;
+
+    return tree.every((category, index) => {
+      if (!category.data?.isCategory || category.data.sectionKey !== expectedSections[index]) return false;
+      return (category.children ?? []).every((node) => !node.data?.isCategory && !node.children?.length);
+    });
   }
 
   protected previousSectionLabelKey(node: TreeNode<TopicIaEditorNodeData>): string {

@@ -8,5 +8,5 @@
 </div>
 
 @if (selectedTemplate === 'topic') {
-  <aida-topic-ia [pagePath]="pagePath()" [sourceHtml]="sourceHtml()" />
+  <aida-topic-ia [pagePath]="pagePath()" [sourceHtml]="sourceHtml()" (generatedHtml)="generatedHtml.emit($event)" />
 }

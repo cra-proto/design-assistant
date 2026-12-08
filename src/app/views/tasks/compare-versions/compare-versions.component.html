@@ -69,6 +69,7 @@
             <aida-compare-templates
               [pagePath]="compareService.selectedPage()"
               [sourceHtml]="(compareService.modifiedHtml() ?? compareService.originalHtml())?.html ?? ''"
+              (generatedHtml)="onGeneratedTopicHtml($event)"
             />
           </p-tabpanel>
         }

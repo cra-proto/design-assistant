@@ -96,6 +96,16 @@
       </ng-template>
     </p-tree>
 
+    <div class="flex justify-content-end mt-3">
+      <p-button
+        icon="pi pi-file-edit"
+        [label]="'editPages.templates.topicIa.generate' | translate"
+        [loading]="generating()"
+        [disabled]="!sourceHtml()"
+        (onClick)="generateTopicPage()"
+      />
+    </div>
+
     <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
     @if (iaResult.brokenLinks.length) {
       <p-table [value]="iaResult.brokenLinks" size="small" stripedRows>

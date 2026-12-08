@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslatePipe } from '@ngx-translate/core';
@@ -16,6 +16,7 @@ import { TopicIaComponent } from './topic-ia/topic-ia.component';
 export class CompareTemplatesComponent {
   readonly sourceHtml = input('');
   readonly pagePath = input.required<string>();
+  readonly generatedHtml = output<string>();
 
   protected selectedTemplate: 'topic' = 'topic';
 }

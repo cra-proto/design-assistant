@@ -2,9 +2,9 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { FormsModule } from '@angular/forms';
 
 import { marker } from '@colsen1991/ngx-translate-extract-marker';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
-import { TreeNode } from 'primeng/api';
+import { MessageService, TreeNode } from 'primeng/api';
 import { TabsModule } from 'primeng/tabs';
 
 import { CompareProblemsComponent } from '../../../components/compare/compare-problems/compare-problems.component';
@@ -16,6 +16,7 @@ import { CompareToolsComponent } from '../../../components/compare/compare-tools
 import { EditNodeComponent } from '../../../components/edit-node/edit-node.component';
 
 import { htmlProcessingResult } from '../../../services/html-normalization.service';
+import { HtmlNormalizationService } from '../../../services/html-normalization.service';
 import { ProjectCacheService } from '../../../services/project-cache.service';
 import { ProjectStateService } from '../../../services/project-state.service';
 import { StyleCardService } from '../../../services/style-card.service';
@@ -33,6 +34,9 @@ export class CompareComponent {
   protected readonly styleCardService = inject(StyleCardService);
   private projectState = inject(ProjectStateService);
   private readonly projectCache = inject(ProjectCacheService);
+  private readonly htmlNormalization = inject(HtmlNormalizationService);
+  private readonly messageService = inject(MessageService);
+  private readonly translate = inject(TranslateService);
   public compareService = inject(CompareService);
 
   protected readonly production = environment.production;
@@ -73,6 +77,29 @@ export class CompareComponent {
     // Update signals with new content
     this.compareService.originalHtml.set(event.beforeContent);
     this.compareService.modifiedHtml.set(event.afterContent);
+  }
+
+  async onGeneratedTopicHtml(html: string): Promise<void> {
+    const path = this.compareService.selectedPage();
+    const before = this.compareService.originalHtml();
+    const currentAfter = this.compareService.modifiedHtml() ?? before;
+    if (!path || !before || !currentAfter) return;
+
+    const generatedAfter: htmlProcessingResult = {
+      ...currentAfter,
+      html: await this.htmlNormalization.formatHtml(html),
+      edited: true,
+    };
+    this.projectCache.updatePageEdit(path, before, currentAfter, before, generatedAfter);
+    this.compareService.originalHtml.set(before);
+    this.compareService.modifiedHtml.set(generatedAfter);
+    this.compareService.selectedView.set('diff');
+    this.messageService.add({
+      severity: 'success',
+      summary: this.translate.instant('editPages.templates.topicIa.generatedSummary'),
+      detail: this.translate.instant('editPages.templates.topicIa.generatedDetail'),
+      life: 5000,
+    });
   }
 
   onHasChanges(event: boolean): void {
