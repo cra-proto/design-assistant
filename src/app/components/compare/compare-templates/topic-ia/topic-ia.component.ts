@@ -15,6 +15,8 @@ import { TreeModule, TreeNodeDropEvent } from 'primeng/tree';
 import { TopicIaNodeData, TopicIaResult, TopicIaService, TopicIaSuggestedSectionKey } from '../../../../services/topic-ia.service';
 import { TopicPageCurrentLink, TopicPageSectionExtractorService } from '../../../../services/topic-page-section-extractor.service';
 import { ProjectStateService } from '../../../../services/project-state.service';
+import { StyleTreeNodeService } from '../../../../services/style-treenode.service';
+import { UserSettingsService } from '../../../../services/user-settings.service';
 
 import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanSection } from '../../../../common/data.model';
 
@@ -32,7 +34,10 @@ export class TopicIaComponent {
   private readonly topicIaService = inject(TopicIaService);
   private readonly sectionExtractor = inject(TopicPageSectionExtractorService);
   private readonly projectState = inject(ProjectStateService);
+  private readonly styleTreeNodeService = inject(StyleTreeNodeService);
+  private readonly userSettings = inject(UserSettingsService);
   private currentSections = new Map<string, TopicPageCurrentLink>();
+  private detectedLevels = new Map<string, number>();
   private loadedPagePath = '';
 
   readonly sourceHtml = input('');
@@ -42,7 +47,35 @@ export class TopicIaComponent {
   protected readonly loading = signal(false);
   protected readonly progress = signal(0);
   protected readonly result = signal<TopicIaResult | null>(null);
+  protected readonly detectedDisplayTree = computed<TreeNode<TopicIaNodeData>[]>(() => {
+    const tree = (this.result()?.tree ?? []).map((node) => this.cloneDetectedNode(node));
+    this.applyDetectedIaListStyles(tree);
+    return tree;
+  });
   protected readonly suggestionTree = signal<TreeNode<TopicIaEditorNodeData>[]>([]);
+  protected readonly suggestionDisplayTree = computed<TreeNode<TopicIaEditorNodeData>[]>(() => {
+    const sourceRoot = this.result()?.tree[0];
+    if (!sourceRoot) return [];
+    const tree: TreeNode<TopicIaEditorNodeData>[] = [
+      {
+        label: sourceRoot.label,
+        data: {
+          h1: sourceRoot.data?.h1 ?? String(sourceRoot.label ?? ''),
+          url: sourceRoot.data?.url ?? '',
+          visits: sourceRoot.data?.visits,
+          originalParent: sourceRoot.data?.originalParent,
+          isRoot: true,
+          isCategory: false,
+        },
+        draggable: false,
+        droppable: false,
+        expanded: true,
+        children: this.suggestionTree(),
+      },
+    ];
+    this.applyIaListStyles(tree);
+    return tree;
+  });
   protected readonly existingTopicPage = signal(false);
   protected readonly parentLinkFound = signal<boolean | null>(null);
   protected readonly error = signal(false);
@@ -81,6 +114,7 @@ export class TopicIaComponent {
         onProgress: (processed, total) => this.progress.set(total ? Math.max(5, Math.round((processed / total) * 100)) : 5),
         onDone: () => this.progress.set(100),
       });
+      this.indexDetectedLevels(result.tree);
       const parentLinkFound = await this.topicIaService.isLinkedFromBreadcrumbParent(result.breadcrumb, rootUrl);
       this.result.set(result);
       const suggestionTree = this.buildSuggestionTree(
@@ -111,6 +145,20 @@ export class TopicIaComponent {
   protected nodeVisits(node: TreeNode<TopicIaNodeData>): string | null {
     const visits = node.data?.visits;
     return visits === undefined ? null : new Intl.NumberFormat('en-CA').format(visits);
+  }
+
+  protected nodeLevel(node: TreeNode<TopicIaNodeData>): number | null {
+    return this.detectedLevels.get(this.sectionExtractor.normalizeUrl(node.data?.url ?? '')) ?? null;
+  }
+
+  protected nodePrimaryLabel(node: TreeNode<TopicIaNodeData>): string {
+    return String(node.label ?? '').split(' / ', 1)[0];
+  }
+
+  protected nodeSecondaryLabel(node: TreeNode<TopicIaNodeData>): string | null {
+    const label = String(node.label ?? '');
+    const separator = label.indexOf(' / ');
+    return separator < 0 ? null : label.slice(separator + 3);
   }
 
   protected sectionLabelKey(node: TreeNode<TopicIaEditorNodeData>): string {
@@ -178,7 +226,6 @@ export class TopicIaComponent {
     for (const category of tree) {
       const targetSection = category.data?.sectionKey;
       if (!targetSection) continue;
-      category.styleClass = targetSection === 'mostRequested' ? 'topic-suggestion-category topic-suggestion-most-requested' : 'topic-suggestion-category';
       for (const node of category.children ?? []) {
         const current = this.currentSections.get(this.sectionExtractor.normalizeUrl(node.data?.url ?? ''));
         if (node.data) {
@@ -197,7 +244,6 @@ export class TopicIaComponent {
                   : current.section === targetSection
                     ? 'match'
                     : 'move';
-          node.styleClass = `topic-suggestion-page topic-suggestion-${node.data.diffState}`;
         }
       }
     }
@@ -288,12 +334,15 @@ export class TopicIaComponent {
       this.result.set(null);
       this.suggestionTree.set([]);
       this.currentSections = new Map();
+      this.detectedLevels = new Map();
       this.existingTopicPage.set(false);
       this.parentLinkFound.set(null);
       return;
     }
 
     this.depth = plan.depth;
+    const detectedTree = plan.detectedIa.map((node) => this.restoreDetectedNode(node));
+    this.indexDetectedLevels(detectedTree);
     this.currentSections = new Map();
     for (const section of plan.sections) {
       for (const item of section.items) {
@@ -314,7 +363,7 @@ export class TopicIaComponent {
     this.result.set({
       rootUrl: plan.rootUrl,
       depth: plan.depth,
-      tree: plan.detectedIa.map((node) => this.restoreDetectedNode(node)),
+      tree: detectedTree,
       breadcrumb: plan.breadcrumb.map((item) => ({ ...item })),
       brokenLinks: plan.brokenLinks.map((item) => ({ ...item })),
       suggestedSections: plan.sections.map((section) => ({
@@ -358,9 +407,71 @@ export class TopicIaComponent {
       children: node.children.map((child) => this.restoreDetectedNode(child)),
     };
   }
+
+  private indexDetectedLevels(tree: TreeNode<TopicIaNodeData>[]): void {
+    const levels = new Map<string, number>();
+    const walk = (nodes: TreeNode<TopicIaNodeData>[], level: number): void => {
+      for (const node of nodes) {
+        const url = this.sectionExtractor.normalizeUrl(node.data?.url ?? '');
+        if (url) levels.set(url, level);
+        if (node.children?.length) walk(node.children, level + 1);
+      }
+    };
+    walk(tree, 1);
+    this.detectedLevels = levels;
+  }
+
+  private applyIaListStyles(nodes: TreeNode<TopicIaEditorNodeData>[], level = 0): void {
+    const darkMode = this.userSettings.darkMode();
+    const backgrounds = darkMode ? TOPIC_TREE_BACKGROUNDS_DARK : TOPIC_TREE_BACKGROUNDS_LIGHT;
+    for (const node of nodes) {
+      const stateBackground = this.suggestionBackground(node, darkMode);
+      node.styleClass = `border-2 border-green-500 border-round shadow-2 ${stateBackground ?? backgrounds[level % backgrounds.length]}`;
+      if (node.children?.length) this.applyIaListStyles(node.children, level + 1);
+    }
+  }
+
+  private applyDetectedIaListStyles(nodes: TreeNode<TopicIaNodeData>[], level = 0): void {
+    const backgrounds = this.styleTreeNodeService.bgColors;
+    for (const node of nodes) {
+      node.styleClass = `border-2 border-primary border-round shadow-2 ${backgrounds[level % backgrounds.length]}`;
+      if (node.children?.length) this.applyDetectedIaListStyles(node.children, level + 1);
+    }
+  }
+
+  private cloneDetectedNode(node: TreeNode<TopicIaNodeData>, level = 1): TreeNode<TopicIaNodeData> {
+    return {
+      ...node,
+      data: node.data ? { ...node.data } : undefined,
+      expanded: level === 1,
+      children: (node.children ?? []).map((child) => this.cloneDetectedNode(child, level + 1)),
+    };
+  }
+
+  private suggestionBackground(node: TreeNode<TopicIaEditorNodeData>, darkMode: boolean): string | null {
+    if (node.data?.isCategory && node.data.sectionKey === 'mostRequested') {
+      return darkMode ? 'bg-blue-800 hover:bg-blue-700 text-white' : 'bg-blue-100 hover:bg-blue-200 text-black';
+    }
+
+    switch (node.data?.diffState) {
+      case 'match':
+        return darkMode ? 'bg-green-800 hover:bg-green-700 text-white' : 'bg-green-100 hover:bg-green-200 text-black';
+      case 'move':
+        return darkMode ? 'topic-bg-amber-700 topic-hover-amber-600 text-black' : 'topic-bg-amber-100 topic-hover-amber-200 text-black';
+      case 'remove':
+        return darkMode ? 'bg-red-700 hover:bg-red-600 text-white' : 'bg-red-100 hover:bg-red-200 text-black';
+      case 'missingIaMatch':
+        return darkMode ? 'bg-green-900 hover:bg-green-800 text-white' : 'bg-green-700 hover:bg-green-600 text-white';
+      case 'missingIaMove':
+        return darkMode ? 'topic-bg-amber-800 topic-hover-amber-700 text-black' : 'topic-bg-amber-600 topic-hover-amber-500 text-black';
+      default:
+        return null;
+    }
+  }
 }
 
 interface TopicIaEditorNodeData extends TopicIaNodeData {
+  isRoot?: boolean;
   isCategory?: boolean;
   sectionKey?: TopicIaSuggestedSectionKey;
   currentSection?: Exclude<TopicIaSuggestedSectionKey, 'notSuggested'>;
@@ -368,3 +479,21 @@ interface TopicIaEditorNodeData extends TopicIaNodeData {
   missingFromIa?: boolean;
   diffState?: 'suggested' | 'new' | 'match' | 'move' | 'remove' | 'missingIaMatch' | 'missingIaMove';
 }
+
+const TOPIC_TREE_BACKGROUNDS_LIGHT = [
+  'surface-0 hover:surface-100',
+  'surface-50 hover:surface-200',
+  'surface-100 hover:surface-300',
+  'surface-200 hover:surface-400',
+  'surface-300 hover:surface-500 text-black',
+  'surface-400 hover:surface-600 text-white',
+];
+
+const TOPIC_TREE_BACKGROUNDS_DARK = [
+  'surface-900 hover:surface-800 text-white',
+  'surface-800 hover:surface-700 text-white',
+  'surface-700 hover:surface-600 text-white',
+  'surface-600 hover:surface-500 text-white',
+  'surface-500 hover:surface-400 text-black',
+  'surface-400 hover:surface-300 text-black',
+];

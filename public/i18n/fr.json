@@ -582,6 +582,7 @@
 	"editPages.templates.topicIa.parentPage": "Page parente",
 	"editPages.templates.topicIa.status": "État",
 	"editPages.templates.topicIa.visits": "visites",
+	"editPages.templates.topicIa.level": "niveau",
 	"editPages.templates.topicIa.visitsUnavailable": "Les données sur les visites n’ont pas pu être chargées. Les suggestions pour les pages les plus demandées ne sont pas disponibles.",
 	"editPages.templates.topicIa.suggestedStructure": "Structure suggérée de la page de sujet",
 	"editPages.templates.topicIa.suggestedDescription": "Les pages enfants directes sont suggérées comme tuiles de navigation. Les six pages plus profondes les plus visitées sont suggérées pour la section Les plus demandés.",

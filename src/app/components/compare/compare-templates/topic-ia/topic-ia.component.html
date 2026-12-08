@@ -36,20 +36,6 @@
       </div>
     }
 
-    <h2>{{ 'editPages.templates.topicIa.detectedStructure' | translate }}</h2>
-    @if (iaResult.tree.length) {
-      <p-tree [value]="iaResult.tree" styleClass="topic-ia-tree">
-        <ng-template let-node pTemplate="default">
-          <a [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
-          @if (nodeVisits(node); as visits) {
-            <span class="text-color-secondary ml-2">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
-          }
-        </ng-template>
-      </p-tree>
-    } @else {
-      <p>{{ 'editPages.templates.topicIa.noSubpages' | translate }}</p>
-    }
-
     <h2>{{ 'editPages.templates.topicIa.suggestedStructure' | translate }}</h2>
     <p>{{ 'editPages.templates.topicIa.suggestedDescription' | translate }}</p>
     @if (!iaResult.visitsLoaded) {
@@ -57,26 +43,48 @@
     }
     <p class="flex align-items-center gap-2 text-color-secondary"><i class="pi pi-arrows-alt"></i>{{ 'editPages.templates.topicIa.dragInstructions' | translate }}</p>
     <p-tree
-      [value]="suggestionTree()"
+      [value]="suggestionDisplayTree()"
       [draggableNodes]="true"
       [droppableNodes]="true"
       [validateDrop]="true"
       (onNodeDrop)="handleSuggestionDrop($event)"
       draggableScope="topicPageSuggestions"
       droppableScope="topicPageSuggestions"
-      styleClass="topic-ia-tree topic-ia-suggestion-tree"
     >
       <ng-template let-node pTemplate="default">
-        @if (node.data?.isCategory) {
-          <span class="font-bold">{{ sectionLabelKey(node) | translate }}</span>
-          <span class="topic-ia-count ml-2">{{ node.children?.length ?? 0 }}</span>
-        } @else {
+        @if (node.data?.isRoot) {
           <span class="flex align-items-center gap-2">
-            <i class="pi pi-arrows-alt cursor-move text-color-secondary"></i>
+            <i class="pi pi-arrows-alt text-color-secondary" aria-hidden="true"></i>
             <a class="ia-label" [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
             @if (nodeVisits(node); as visits) {
               <span class="text-color-secondary">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
             }
+          </span>
+        } @else if (node.data?.isCategory) {
+          <span class="font-bold">{{ sectionLabelKey(node) | translate }}</span>
+          <span class="topic-ia-count ml-2">{{ node.children?.length ?? 0 }}</span>
+        } @else {
+          <span class="flex align-items-center gap-2 w-full">
+            <i class="pi pi-arrows-alt cursor-move text-color-secondary" aria-hidden="true"></i>
+            <span class="flex align-items-end gap-1">
+              <a class="ia-label flex flex-column" [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">
+                <span>{{ nodePrimaryLabel(node) }}</span>
+                @if (nodeSecondaryLabel(node); as secondaryLabel) {
+                  <span>{{ secondaryLabel }}</span>
+                }
+              </a>
+              @if (nodeVisits(node) || nodeLevel(node)) {
+                <span class="text-color-secondary text-sm">
+                  (@if (nodeVisits(node); as visits) {
+                    {{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }}
+                  }
+                  @if (nodeLevel(node); as level) {
+                    @if (nodeVisits(node)) {, }
+                    {{ 'editPages.templates.topicIa.level' | translate }} {{ level }}
+                  })
+                </span>
+              }
+            </span>
             @if (node.data?.missingFromIa) {
               <span class="topic-ia-status-pill topic-ia-status-missing">{{ 'editPages.templates.topicIa.notInDetectedIa' | translate }}</span>
             }
@@ -108,6 +116,20 @@
       </p-table>
     } @else {
       <p>{{ 'editPages.templates.topicIa.noBrokenLinks' | translate }}</p>
+    }
+
+    <h2>{{ 'editPages.templates.topicIa.detectedStructure' | translate }}</h2>
+    @if (iaResult.tree.length) {
+      <p-tree [value]="detectedDisplayTree()">
+        <ng-template let-node pTemplate="default">
+          <a class="ia-label" [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
+          @if (nodeVisits(node); as visits) {
+            <span class="text-color-secondary ml-2">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
+          }
+        </ng-template>
+      </p-tree>
+    } @else {
+      <p>{{ 'editPages.templates.topicIa.noSubpages' | translate }}</p>
     }
   }
 </div>
