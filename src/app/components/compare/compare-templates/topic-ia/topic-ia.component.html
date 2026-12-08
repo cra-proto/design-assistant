@@ -96,7 +96,16 @@
       </ng-template>
     </p-tree>
 
-    <div class="flex justify-content-end mt-3">
+    <div class="flex flex-row flex-wrap justify-content-end align-items-center gap-3 mt-3">
+      <div class="flex align-items-center gap-2">
+        <p-checkbox
+          inputId="topic-ia-include-hero-image"
+          [binary]="true"
+          [ngModel]="includeHeroImage()"
+          (ngModelChange)="updateIncludeHeroImage($event)"
+        />
+        <label for="topic-ia-include-hero-image">{{ 'editPages.templates.topicIa.includeTopBannerImage' | translate }}</label>
+      </div>
       <p-button
         icon="pi pi-file-edit"
         [label]="'editPages.templates.topicIa.generate' | translate"

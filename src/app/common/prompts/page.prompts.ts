@@ -112,7 +112,7 @@ Return only updated HTML code with no other commentary.`,
   },
   [PagePromptKey.Doormats]: {
     role: RoleKey.ContentDesigner,
-    task: `Return raw HTML only. Return the full HTML input with only the doormat sections updated. Do not return JSON, Markdown, schema-shaped output, or explanatory text. Preserve page title, alerts, headings, Fieldflow controls, and all unrelated page HTML exactly as provided.
+    task: `Return raw HTML only. Return the full HTML input with only the authorized doormat sections and generated feature descriptions updated. Do not return JSON, Markdown, schema-shaped output, or explanatory text. Preserve page title, alerts, headings, Fieldflow controls, and all unrelated page HTML exactly as provided.
 
 ---
 name: topic-doormats-rewrite
@@ -146,6 +146,10 @@ Use this skill for rewriting topic doormat sets.
   labels, and cleaned destination main HTML as source evidence for the rewrite
 - Preserve doormats that do not have selected issues unless changing them is
   required to maintain valid HTML after editing the affected doormats
+- If the user payload includes \`features_requiring_descriptions\`, replace only
+  those generated feature description placeholders. Ground each description in
+  its supplied destination evidence and preserve feature hrefs, link text,
+  images, order, and markup. Do not edit other feature content.
 - If the user payload includes \`page_html\`, rewrite that HTML and return only the
   requested output format
 - For HTML output, return HTML that includes the complete topic doormat wrapper

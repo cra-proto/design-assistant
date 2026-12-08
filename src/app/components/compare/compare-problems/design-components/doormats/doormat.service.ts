@@ -1,5 +1,9 @@
 import { Injectable } from '@angular/core';
 
+import {
+  MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE,
+  MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE,
+} from '../../../../../common/doormat-placeholder.config';
 import { DOORMAT_LIMITS, DOORMAT_SELECTORS, DoormatAnalysis, DoormatDeterministicIssueId, DoormatFinding, DoormatPageLanguage, DoormatSummary, DoormatTemplate } from './doormat.config';
 
 interface DoormatCandidate {
@@ -68,7 +72,11 @@ export class DoormatService {
         sectionSummaries.set(sectionIndex, sectionRows);
 
         const descriptionElement = item?.querySelector<HTMLElement>('p') ?? null;
-        const description = this.cleanText(candidate.descriptionOverride) || this.cleanElementText(descriptionElement);
+        const extractedDescription = this.cleanText(candidate.descriptionOverride) || this.cleanElementText(descriptionElement);
+        const isGeneratedPlaceholder =
+          descriptionElement?.getAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE) ===
+          MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE;
+        const description = isGeneratedPlaceholder ? '' : extractedDescription;
         const fieldflowElement = item?.querySelector<HTMLElement>('.wb-fieldflow') ?? null;
         const fieldflowPrompt = Array.from(fieldflowElement?.querySelectorAll<HTMLElement>('label, legend, p') ?? [])
           .map((element) => this.cleanElementText(element))

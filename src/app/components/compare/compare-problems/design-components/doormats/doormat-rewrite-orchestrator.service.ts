@@ -3,6 +3,10 @@ import { inject, Injectable } from '@angular/core';
 import { HtmlNormalizationService } from '../../../../../services/html-normalization.service';
 import { OpenRouterService } from '../../../../../services/ai/openrouter.service';
 import { DoormatIssueData } from '../../../../../common/data.model';
+import {
+  MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE,
+  MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE,
+} from '../../../../../common/doormat-placeholder.config';
 import { DoormatRewriteExamples } from '../../../../../common/prompts/doormat-rewrite.examples';
 import { PagePrompts } from '../../../../../common/prompts/page.prompts';
 import { ChatMessage, PagePromptKey } from '../../../../../common/prompts/prompt.model';
@@ -17,6 +21,12 @@ export interface DoormatRewriteResult {
   frozenBrokenLinkIndexes: number[];
   unchangedRequiredIndexes: number[];
   model?: string;
+}
+
+interface FeatureRewriteTarget {
+  href: string;
+  linkText: string;
+  destination: Record<string, unknown> | null;
 }
 
 const LOCAL_ONLY_ISSUES = new Set(['description-trailing-punctuation', 'broken-link', 'redirected-link']);
@@ -52,7 +62,8 @@ export class DoormatRewriteOrchestratorService {
     if (!this.hasCurrentTemplate(sourceHtml)) throw new Error('The topic doormat markup could not be normalized for rewriting.');
 
     const selectedIssues = params.issues.filter((issue) => issue.include && issue.severity !== 'OK');
-    if (!selectedIssues.length) throw new Error('No included topic doormat issues are available to rewrite.');
+    const featureTargets = await this.buildFeatureRewriteTargets(sourceHtml, params.pageUrl);
+    if (!selectedIssues.length && !featureTargets.length) throw new Error('No included topic doormat issues or missing feature descriptions are available to rewrite.');
 
     const redirectReplacements = this.getRedirectReplacements(selectedIssues, context.summaries);
     const redirectedHtml = this.applyVerifiedRedirects(sourceHtml, context.summaries, redirectReplacements);
@@ -78,7 +89,7 @@ export class DoormatRewriteOrchestratorService {
       summaries,
     );
 
-    if (!modelIssues.length) {
+    if (!modelIssues.length && !featureTargets.length) {
       const locallyCleaned = this.cleanAllPunctuation(htmlForRewrite);
       return {
         formattedHtml: await this.htmlNormalization.formatHtml(locallyCleaned),
@@ -103,10 +114,11 @@ export class DoormatRewriteOrchestratorService {
 
     const response = await this.sendRewriteRequest(
       prompt,
-      this.buildUserPayload(htmlForRewrite, modelIssues, summaries, affectedIndexes, destinationByIndex, examples),
+      this.buildUserPayload(htmlForRewrite, modelIssues, summaries, affectedIndexes, destinationByIndex, examples, featureTargets),
       params.preferredModel,
     );
     let patchedHtml = this.applyRewriteToPage(htmlForRewrite, response.html, summaries, affectedIndexes);
+    patchedHtml = this.applyFeatureRewriteToPage(patchedHtml, response.html, featureTargets);
     patchedHtml = this.preserveUnauthorizedLinkText(patchedHtml, summaries, linkTextAllowedIndexes);
 
     let unchangedRequired = this.getUnchangedIndexes(htmlForRewrite, patchedHtml, requiredIndexes, summaries);
@@ -166,6 +178,7 @@ export class DoormatRewriteOrchestratorService {
     affectedIndexes: Set<number>,
     destinationByIndex: Map<number, Record<string, unknown>>,
     examples: Record<string, unknown>[],
+    featureTargets: FeatureRewriteTarget[],
   ): Record<string, unknown> {
     return {
       page_html: html,
@@ -178,6 +191,18 @@ export class DoormatRewriteOrchestratorService {
       doormats_with_selected_issues: Array.from(affectedIndexes)
         .map((index) => this.toDestinationPayload(summaries.find((summary) => summary.index === index), destinationByIndex.get(index)))
         .filter((item): item is Record<string, unknown> => !!item),
+      ...(featureTargets.length
+        ? {
+            features_requiring_descriptions: featureTargets.map((feature) => ({
+              href: feature.href,
+              current_link_text: feature.linkText,
+              current_description: '',
+              destination: feature.destination,
+            })),
+            feature_draft_instruction:
+              'Replace each generated feature description placeholder with a concise description grounded in its destination evidence. Preserve feature hrefs, link text, images, order, and markup, and do not edit other feature content.',
+          }
+        : {}),
       ...(examples.length ? { topic_doormat_examples: examples } : {}),
     };
   }
@@ -316,6 +341,58 @@ export class DoormatRewriteOrchestratorService {
     return this.serializeLikeInput(html, doc);
   }
 
+  private async buildFeatureRewriteTargets(html: string, pageUrl?: string): Promise<FeatureRewriteTarget[]> {
+    const doc = this.parse(html);
+    const links = Array.from(
+      doc.body.querySelectorAll<HTMLElement>(
+        `.gc-features p[${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE}"]`,
+      ),
+    )
+      .map((description) => this.featureLinkForDescription(description))
+      .filter((link): link is HTMLAnchorElement => !!link);
+    return Promise.all(
+      links.map(async (link) => ({
+        href: link.getAttribute('href') ?? '',
+        linkText: this.cleanText(link.textContent),
+        destination: await this.analysis.buildDestinationRewriteContext(link.getAttribute('href') ?? '', pageUrl),
+      })),
+    );
+  }
+
+  private applyFeatureRewriteToPage(originalHtml: string, rewriteHtml: string, targets: FeatureRewriteTarget[]): string {
+    if (!targets.length) return originalHtml;
+    const originalDoc = this.parse(originalHtml);
+    const rewriteDoc = this.parse(rewriteHtml);
+    for (const target of targets) {
+      const originalLink = this.findFeatureLinkByHref(originalDoc, target.href);
+      const rewrittenLink = this.findFeatureLinkByHref(rewriteDoc, target.href);
+      const originalDescription = originalLink ? this.featureDescriptionForLink(originalLink) : null;
+      const rewrittenDescription = rewrittenLink ? this.featureDescriptionForLink(rewrittenLink) : null;
+      const originalText = this.cleanText(originalDescription?.textContent);
+      const rewrittenText = this.cleanText(rewrittenDescription?.textContent);
+      if (!originalDescription || !rewrittenText || rewrittenText === originalText) continue;
+      originalDescription.textContent = rewrittenText;
+      originalDescription.removeAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE);
+    }
+    return this.serializeLikeInput(originalHtml, originalDoc);
+  }
+
+  private featureLinkForDescription(description: Element): HTMLAnchorElement | null {
+    return description.closest<HTMLElement>('.well, .col-sm-6, .col-lg-4')?.querySelector<HTMLAnchorElement>('h2 a[href], h3 a[href]') ?? null;
+  }
+
+  private featureDescriptionForLink(link: HTMLAnchorElement): HTMLElement | null {
+    return link.closest<HTMLElement>('.well, .col-sm-6, .col-lg-4')?.querySelector<HTMLElement>('p') ?? null;
+  }
+
+  private findFeatureLinkByHref(doc: Document, href: string): HTMLAnchorElement | null {
+    return (
+      Array.from(doc.body.querySelectorAll<HTMLAnchorElement>('.gc-features h2 a[href], .gc-features h3 a[href]')).find(
+        (link) => link.getAttribute('href') === href,
+      ) ?? null
+    );
+  }
+
   private applyRewriteToPage(originalHtml: string, rewriteHtml: string, summaries: DoormatSummary[], authorizedIndexes: Set<number>): string {
     const originalDoc = this.parse(originalHtml);
     const rewriteDoc = this.parse(rewriteHtml);
@@ -349,6 +426,7 @@ export class DoormatRewriteOrchestratorService {
     const rewrittenText = this.getDescriptionTextWithoutFieldflow(rewrittenDescription);
     if (!fieldflow) {
       originalDescription.textContent = rewrittenText;
+      originalDescription.removeAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE);
       return;
     }
     const fieldflowContainer = Array.from(originalDescription.childNodes).find(
@@ -359,6 +437,7 @@ export class DoormatRewriteOrchestratorService {
       originalDescription.firstChild.remove();
     }
     originalDescription.insertBefore(doc.createTextNode(rewrittenText ? `${rewrittenText} ` : ''), fieldflowContainer);
+    originalDescription.removeAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE);
   }
 
   private getDescriptionTextWithoutFieldflow(description: Element): string {

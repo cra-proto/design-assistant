@@ -34,7 +34,59 @@ export class TopicPageSectionExtractorService {
     if (focus) this.collectLinks([focus], 'focusOn', baseUrl, sections);
     const features = this.findFeaturesContainer(doc);
     if (features) this.collectLinks([features], 'features', baseUrl, sections);
+    this.supplementRecognizedLegacyDoormats(html, baseUrl, sections);
     return { isTopicPage: true, sections };
+  }
+
+  private supplementRecognizedLegacyDoormats(
+    sourceHtml: string,
+    baseUrl: string,
+    sections: Map<string, TopicPageCurrentLink>,
+  ): void {
+    const source = this.doormatService.parseHtmlDocument(sourceHtml);
+    if (!source) return;
+
+    for (const links of this.legacyDoormatLinkGroups(source)) {
+      const resolved = links
+        .map((link) => {
+          const href = link.getAttribute('href');
+          const url = href && !href.startsWith('#') ? this.resolveUrl(href, baseUrl) : null;
+          return url ? { link, url, key: this.normalizeUrl(url) } : null;
+        })
+        .filter((item): item is { link: HTMLAnchorElement; url: string; key: string } => !!item);
+      const recognized = resolved.some((item) => sections.get(item.key)?.section === 'doormats');
+      if (!recognized) continue;
+
+      for (const item of resolved) {
+        if (sections.has(item.key)) continue;
+        sections.set(item.key, {
+          section: 'doormats',
+          label: this.cleanText(item.link.textContent) || item.url,
+          description: this.legacyDescription(item.link) || undefined,
+        });
+      }
+    }
+  }
+
+  private legacyDoormatLinkGroups(doc: Document): HTMLAnchorElement[][] {
+    const groups: HTMLAnchorElement[][] = [];
+    doc.querySelectorAll<HTMLElement>('main ul.list-group').forEach((list) => {
+      const links = Array.from(list.children)
+        .filter((child): child is HTMLElement => child instanceof HTMLElement && child.matches('li'))
+        .map((item) => item.querySelector<HTMLAnchorElement>('a[href]'))
+        .filter((link): link is HTMLAnchorElement => !!link);
+      if (links.length) groups.push(links);
+    });
+    return groups;
+  }
+
+  private legacyDescription(link: HTMLAnchorElement): string {
+    const item = link.closest('li');
+    if (!item) return '';
+    const clone = item.cloneNode(true) as HTMLElement;
+    clone.querySelector('a[href]')?.remove();
+    clone.querySelectorAll('ul, ol, nav, details, [hidden], [aria-hidden="true"]').forEach((element) => element.remove());
+    return this.cleanText(clone.textContent);
   }
 
   private collectLinks(

@@ -1,29 +1,50 @@
-import { Injectable } from '@angular/core';
+import { inject, Injectable } from '@angular/core';
+import { TranslateService } from '@ngx-translate/core';
 
 import { TopicPagePlan, TopicPagePlanItem, TopicPagePlanSectionKey } from '../common/data.model';
+import {
+  MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE,
+  MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY,
+  MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE,
+  MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE,
+} from '../common/doormat-placeholder.config';
+import {
+  MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE,
+  MISSING_INTRODUCTION_PLACEHOLDER_KEY,
+  MISSING_INTRODUCTION_PLACEHOLDER_VALUE,
+} from '../common/intro-placeholder.config';
 
 @Injectable({ providedIn: 'root' })
 export class TopicPageGeneratorService {
-  generate(sourceHtml: string, plan: TopicPagePlan): string {
+  private readonly translate = inject(TranslateService);
+
+  generate(sourceHtml: string, plan: TopicPagePlan, metadataIntroduction = ''): string {
     const source = new DOMParser().parseFromString(sourceHtml, 'text/html');
     const sourceMain = source.querySelector('main');
     const language = plan.sourceLanguage;
     const section = (key: TopicPagePlanSectionKey): TopicPagePlanItem[] => plan.sections.find((item) => item.key === key)?.items ?? [];
 
     const heading = this.headingHtml(source);
-    const intro = this.introHtml(source, heading, section('doormats'));
+    const intro = this.introHtml(source, metadataIntroduction);
     const rescueLinks = this.rescueLinksHtml(source);
     const alerts = this.alertsHtml(source);
     const pageDetails = source.querySelector<HTMLElement>('.pagedetails')?.outerHTML ?? '';
     const mostRequested = this.mostRequestedHtml(section('mostRequested').slice(0, 6), language);
     const doormats = this.doormatsHtml(section('doormats').slice(0, 9), language);
     const focusOn = this.focusOnHtml(section('focusOn').slice(0, 6), language);
-    const features = this.featuresHtml(section('features').slice(0, 3), language);
+    const featureItems = section('features').slice(0, 3);
+    const allowSocial = this.isHighLevelTopicPage(plan);
+    const allowContributor = this.shouldIncludeContributor(plan);
+    const inlineSocial = featureItems.length === 2 && allowSocial && !allowContributor;
+    const features = this.featuresHtml(featureItems, language, source, inlineSocial);
+    const footer = this.topicFooterHtml(language, allowContributor, allowSocial && !inlineSocial);
+    const hasAlerts = !!alerts.trim();
+    const showHeroImage = plan.includeHeroImage !== false && !hasAlerts;
 
     const body = [
       '<div class="container">',
       '  <div class="row">',
-      '    <div class="col-md-12">',
+      `    <div class="${showHeroImage ? 'col-md-6' : 'col-md-12'}">`,
       this.indent(heading, 6),
       this.indent(rescueLinks, 6),
       this.indent(alerts, 6),
@@ -31,6 +52,7 @@ export class TopicPageGeneratorService {
       this.indent(intro, 8),
       '      </div>',
       '    </div>',
+      showHeroImage ? this.indent(this.heroImageHtml(), 4) : '',
       '  </div>',
       '</div>',
       mostRequested,
@@ -39,6 +61,7 @@ export class TopicPageGeneratorService {
       '</div>',
       focusOn,
       features,
+      footer,
       pageDetails,
     ]
       .filter((line) => line.trim())
@@ -46,7 +69,14 @@ export class TopicPageGeneratorService {
 
     if (!sourceMain) return body;
     const attributes = Array.from(sourceMain.attributes)
-      .map((attribute) => ` ${attribute.name}="${this.escapeAttribute(attribute.value)}"`)
+      .map((attribute) => {
+        if (attribute.name !== 'class') return ` ${attribute.name}="${this.escapeAttribute(attribute.value)}"`;
+        const classes = attribute.value
+          .split(/\s+/)
+          .filter((className) => className && className !== 'container')
+          .join(' ');
+        return classes ? ` class="${this.escapeAttribute(classes)}"` : '';
+      })
       .join('');
     return `<main${attributes}>\n${this.indent(body, 2)}\n</main>`;
   }
@@ -97,15 +127,32 @@ export class TopicPageGeneratorService {
     ].join('\n');
   }
 
-  private featuresHtml(items: TopicPagePlanItem[], language: 'en' | 'fr'): string {
+  private featuresHtml(items: TopicPagePlanItem[], language: 'en' | 'fr', source: Document, inlineSocial: boolean): string {
     if (!items.length) return '';
-    const cards = items.map((item) => this.featureItem(item, items.length)).join('\n');
+    const imageByUrl = this.featureImageMap(source);
+    if (items.length === 1) {
+      return [
+        '<div class="container">',
+        '  <div class="col-md-12">',
+        '    <section class="gc-features">',
+        `      <h2 class="wb-inv">${language === 'fr' ? 'En vedette' : 'Featured'}</h2>`,
+        '      <div class="row">',
+        this.indent(this.singleFeatureItem(items[0], imageByUrl), 8),
+        '      </div>',
+        '    </section>',
+        '  </div>',
+        '</div>',
+      ].join('\n');
+    }
+
+    const cards = items.map((item) => this.featureCardItem(item, imageByUrl)).join('\n');
+    const socialColumn = inlineSocial ? this.socialFeatureColumn(language) : items.length === 2 ? '<div class="col-lg-4 col-sm-6"></div>' : '';
     return [
       '<div class="container mrgn-tp-xl">',
       '  <section class="gc-features">',
       `    <h2${items.length < 3 ? ' class="wb-inv"' : ''}>${language === 'fr' ? 'Caractéristiques' : 'Features'}</h2>`,
       '    <div class="row wb-eqht wb-eqht-grd">',
-      this.indent(cards, 6),
+      this.indent([cards, socialColumn].filter(Boolean).join('\n'), 6),
       '    </div>',
       '  </section>',
       '</div>',
@@ -117,25 +164,158 @@ export class TopicPageGeneratorService {
   }
 
   private doormatItem(item: TopicPagePlanItem): string {
+    const description = item.description?.trim();
+    const descriptionHtml = description
+      ? `<p>${this.escapeHtml(description)}</p>`
+      : `<p ${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE}">${this.escapeHtml(
+          this.translate.instant(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY),
+        )}</p>`;
     return [
       '<div class="col-lg-4 col-md-6">',
       `  <h3><a href="${this.escapeAttribute(item.url || '#')}">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
-      `  <p>${this.escapeHtml(item.description?.trim() || '[***Write a concise description from destination-page context.***]')}</p>`,
+      `  ${descriptionHtml}`,
       '</div>',
     ].join('\n');
   }
 
-  private featureItem(item: TopicPagePlanItem, count: number): string {
-    const columnClass = count === 1 ? 'col-md-12' : count === 2 ? 'col-sm-6' : 'col-lg-4 col-sm-6';
+  private featureCardItem(item: TopicPagePlanItem, imageByUrl: Map<string, string>): string {
     return [
-      `<div class="${columnClass}">`,
+      '<div class="col-lg-4 col-sm-6">',
       '  <div class="well well-sm eqht-trgt">',
-      '    <img src="https://dummyimage.com/360x203/000000/FFFFFF.png" alt="">',
+      `    ${this.featureImageHtml(item, imageByUrl, false)}`,
       `    <h3><a href="${this.escapeAttribute(item.url || '#')}" class="stretched-link">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
-      `    <p>${this.escapeHtml(item.description?.trim() || '[***Write a concise description from destination-page context.***]')}</p>`,
+      `    ${this.featureDescriptionHtml(item)}`,
       '  </div>',
       '</div>',
     ].join('\n');
+  }
+
+  private singleFeatureItem(item: TopicPagePlanItem, imageByUrl: Map<string, string>): string {
+    return [
+      '<div class="col-sm-6">',
+      `  ${this.featureImageHtml(item, imageByUrl, true)}`,
+      '</div>',
+      '<div class="col-sm-6">',
+      `  <h3><a href="${this.escapeAttribute(item.url || '#')}" class="stretched-link">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
+      `  ${this.featureDescriptionHtml(item)}`,
+      '</div>',
+    ].join('\n');
+  }
+
+  private featureDescriptionHtml(item: TopicPagePlanItem): string {
+    const description = item.description?.trim();
+    if (description) return `<p>${this.escapeHtml(description)}</p>`;
+    return `<p ${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE}">${this.escapeHtml(
+      this.translate.instant(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY),
+    )}</p>`;
+  }
+
+  private featureImageHtml(item: TopicPagePlanItem, imageByUrl: Map<string, string>, thumbnail: boolean): string {
+    const source = imageByUrl.get(this.normalizeUrl(item.url)) || 'https://dummyimage.com/360x203/000000/FFFFFF.png';
+    return `<img src="${this.escapeAttribute(source)}" alt=""${thumbnail ? ' class="thumbnail"' : ''}>`;
+  }
+
+  private featureImageMap(source: Document): Map<string, string> {
+    const images = new Map<string, string>();
+    source.querySelectorAll<HTMLAnchorElement>('.gc-features a[href]').forEach((link) => {
+      const image = link.closest<HTMLElement>('.well, .row, div')?.querySelector<HTMLImageElement>('img[src]');
+      const href = link.getAttribute('href');
+      const src = image?.getAttribute('src');
+      if (href && src) images.set(this.normalizeUrl(href), src);
+    });
+    return images;
+  }
+
+  private heroImageHtml(): string {
+    return [
+      '<div class="col-md-6 hidden-sm hidden-xs">',
+      '  <img src="https://dummyimage.com/520x200/000000/FFFFFF.png" alt="" class="img-responsive pull-right mrgn-tp-lg">',
+      '</div>',
+    ].join('\n');
+  }
+
+  private socialFeatureColumn(language: 'en' | 'fr'): string {
+    return ['<div class="col-lg-4 col-sm-6">', this.indent(this.socialMediaHtml(language), 2), '</div>'].join('\n');
+  }
+
+  private topicFooterHtml(language: 'en' | 'fr', includeContributor: boolean, includeSocial: boolean): string {
+    if (!includeContributor && !includeSocial) return '';
+    const contributor = includeContributor ? this.contributorHtml(language) : '';
+    const social = includeSocial ? this.socialMediaHtml(language) : '';
+    const contributorClass = includeSocial ? 'col-md-8' : 'col-md-12';
+    return [
+      '<div class="container mrgn-tp-md">',
+      '  <div class="row">',
+      contributor ? `    <section class="${contributorClass}">` : '',
+      contributor ? this.indent(contributor, 6) : '',
+      contributor ? '    </section>' : '',
+      social ? '    <section class="col-md-4 mrgn-bttm-sm">' : '',
+      social ? this.indent(social, 6) : '',
+      social ? '    </section>' : '',
+      '  </div>',
+      '</div>',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  private socialMediaHtml(language: 'en' | 'fr'): string {
+    return [
+      `<div id="social-media-${language}" class="gc-followus gc-followus-horizontal">`,
+      `  <h2>${language === 'fr' ? 'Dans les médias sociaux' : 'On social media'}</h2>`,
+      '  <ul class="list-inline">',
+      '    <li><a href="https://www.facebook.com/canrevagency/" rel="external" class="social-lnk facebook"><span>Facebook</span></a></li>',
+      '    <li><a href="https://twitter.com/CanRevAgency" rel="external" class="x-social"><span>X</span></a></li>',
+      '    <li><a href="https://www.youtube.com/user/CanRevAgency" rel="external" class="social-lnk youtube"><span>YouTube</span></a></li>',
+      '    <li><a href="https://www.instagram.com/canrevagency" rel="external" class="social-lnk instagram"><span>Instagram</span></a></li>',
+      '    <li><a href="https://www.linkedin.com/company/cra-arc" rel="external" class="social-lnk linkedin"><span>LinkedIn</span></a></li>',
+      '  </ul>',
+      '</div>',
+    ].join('\n');
+  }
+
+  private contributorHtml(language: 'en' | 'fr'): string {
+    return [
+      `<h2 class="wb-inv">${language === 'fr' ? 'Contributeurs' : 'Contributors'}</h2>`,
+      '<section class="gc-contributors">',
+      `  <h3>${language === 'fr' ? 'De :' : 'From:'}</h3>`,
+      '  <ul>',
+      `    <li><a href="${language === 'fr' ? 'https://www.canada.ca/fr/agence-revenu.html' : 'https://www.canada.ca/en/revenue-agency.html'}">${
+        language === 'fr' ? 'Agence du revenu du Canada' : 'Canada Revenue Agency'
+      }</a></li>`,
+      '  </ul>',
+      '</section>',
+    ].join('\n');
+  }
+
+  private isHighLevelTopicPage(plan: TopicPagePlan): boolean {
+    return !!plan.breadcrumb.length && plan.breadcrumb.length + 1 <= 5;
+  }
+
+  private shouldIncludeContributor(plan: TopicPagePlan): boolean {
+    if (plan.breadcrumb.length < 2) return false;
+    const first = this.normalizeBreadcrumbLabel(plan.breadcrumb[0]?.label);
+    const second = this.normalizeBreadcrumbLabel(plan.breadcrumb[1]?.label);
+    return first === 'canada.ca' && (second === 'taxes' || second === 'impots');
+  }
+
+  private normalizeBreadcrumbLabel(value: string | undefined): string {
+    return (value ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+  }
+
+  private normalizeUrl(value: string): string {
+    try {
+      const url = new URL(value, 'https://www.canada.ca');
+      url.hash = '';
+      url.search = '';
+      return url.toString().replace(/\/$/, '');
+    } catch {
+      return value.trim().replace(/[?#].*$/, '').replace(/\/$/, '');
+    }
   }
 
   private headingHtml(doc: Document): string {
@@ -145,7 +325,7 @@ export class TopicPageGeneratorService {
     return h1?.outerHTML ?? '<h1 id="wb-cont">[***Topic page title***]</h1>';
   }
 
-  private introHtml(doc: Document, headingHtml: string, doormats: TopicPagePlanItem[]): string {
+  private introHtml(doc: Document, metadataIntroduction: string): string {
     const hgroup = doc.querySelector('hgroup#wb-cont');
     const h1 = hgroup?.querySelector('h1') ?? Array.from(doc.querySelectorAll('h1')).find((candidate) => !candidate.closest('nav'));
     const heading = hgroup ?? h1;
@@ -157,13 +337,11 @@ export class TopicPageGeneratorService {
       return Boolean(paragraph.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_PRECEDING);
     });
     if (candidates.length) return candidates[0].outerHTML;
-    const title = new DOMParser().parseFromString(headingHtml, 'text/html').body.textContent?.replace(/\s+/g, ' ').trim();
-    const examples = doormats
-      .slice(0, 3)
-      .map((item) => this.navigationLabel(item.label))
-      .filter(Boolean)
-      .join(', ');
-    return `<p>Find information and services${title ? ` about ${this.escapeHtml(title)}` : ''}${examples ? `, including ${this.escapeHtml(examples)}` : ''}.</p>`;
+    const metadataDescription = metadataIntroduction.trim();
+    if (metadataDescription) return `<p>${this.escapeHtml(metadataDescription)}</p>`;
+    return `<p ${MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_INTRODUCTION_PLACEHOLDER_VALUE}">${this.escapeHtml(
+      this.translate.instant(MISSING_INTRODUCTION_PLACEHOLDER_KEY),
+    )}</p>`;
   }
 
   private rescueLinksHtml(doc: Document): string {

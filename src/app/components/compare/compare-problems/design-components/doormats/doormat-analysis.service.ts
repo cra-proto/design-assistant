@@ -425,6 +425,17 @@ export class DoormatAnalysisService {
     };
   }
 
+  async buildDestinationRewriteContext(href: string, pageUrl?: string): Promise<Record<string, unknown> | null> {
+    const resolvedUrl = this.resolveDestinationUrl(href, pageUrl);
+    if (!resolvedUrl) return null;
+    let contextPromise = this.destinationContextCache.get(resolvedUrl);
+    if (!contextPromise) {
+      contextPromise = this.fetchDestinationContext(resolvedUrl);
+      this.destinationContextCache.set(resolvedUrl, contextPromise);
+    }
+    return { ...(await contextPromise) };
+  }
+
   getFrenchTranslationStatus(pagePath: string): DoormatFrenchTranslationStatus {
     return this.frenchTranslationStates()[pagePath]?.status ?? 'idle';
   }

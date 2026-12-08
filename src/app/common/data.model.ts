@@ -236,6 +236,7 @@ export interface TopicPagePlan {
   depth: number;
   crawledAt: string;
   sourceLanguage: 'en' | 'fr';
+  includeHeroImage?: boolean;
   existingTopicPage: boolean;
   visitsLoaded: boolean;
   breadcrumb: { label: string; url: string }[];

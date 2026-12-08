@@ -6,6 +6,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 import { MenuItem, TreeDragDropService, TreeNode } from 'primeng/api';
 import { BreadcrumbModule } from 'primeng/breadcrumb';
 import { ButtonModule } from 'primeng/button';
+import { CheckboxModule } from 'primeng/checkbox';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { MessageModule } from 'primeng/message';
 import { ProgressBarModule } from 'primeng/progressbar';
@@ -16,6 +17,7 @@ import { TopicIaNodeData, TopicIaResult, TopicIaService, TopicIaSuggestedSection
 import { TopicPageCurrentLink, TopicPageSectionExtractorService } from '../../../../services/topic-page-section-extractor.service';
 import { ProjectStateService } from '../../../../services/project-state.service';
 import { StyleTreeNodeService } from '../../../../services/style-treenode.service';
+import { TableMetadataService } from '../../../../services/table-metadata.service';
 import { TopicPageGeneratorService } from '../../../../services/topic-page-generator.service';
 import { UserSettingsService } from '../../../../services/user-settings.service';
 
@@ -25,7 +27,7 @@ import { generateUrl } from '../../../../utilities/html/link.util';
 
 @Component({
   selector: 'aida-topic-ia',
-  imports: [FormsModule, TranslatePipe, BreadcrumbModule, ButtonModule, InputNumberModule, MessageModule, ProgressBarModule, TableModule, TreeModule],
+  imports: [FormsModule, TranslatePipe, BreadcrumbModule, ButtonModule, CheckboxModule, InputNumberModule, MessageModule, ProgressBarModule, TableModule, TreeModule],
   providers: [TreeDragDropService],
   templateUrl: './topic-ia.component.html',
   styleUrl: './topic-ia.component.css',
@@ -36,6 +38,7 @@ export class TopicIaComponent {
   private readonly sectionExtractor = inject(TopicPageSectionExtractorService);
   private readonly projectState = inject(ProjectStateService);
   private readonly styleTreeNodeService = inject(StyleTreeNodeService);
+  private readonly tableMetadata = inject(TableMetadataService);
   private readonly topicPageGenerator = inject(TopicPageGeneratorService);
   private readonly userSettings = inject(UserSettingsService);
   private currentSections = new Map<string, TopicPageCurrentLink>();
@@ -49,6 +52,7 @@ export class TopicIaComponent {
   protected depth = 3;
   protected readonly loading = signal(false);
   protected readonly generating = signal(false);
+  protected readonly includeHeroImage = signal(true);
   protected readonly progress = signal(0);
   protected readonly result = signal<TopicIaResult | null>(null);
   protected readonly detectedDisplayTree = computed<TreeNode<TopicIaNodeData>[]>(() => {
@@ -174,29 +178,34 @@ export class TopicIaComponent {
     const dropNode = event.dropNode as TreeNode<TopicIaEditorNodeData> | undefined;
     if (!dragNode || !dropNode || dragNode.data?.isCategory) return;
 
-    const dropOnCategory = dropNode.data?.isCategory === true;
-    const dropWithinCategory = (dropNode.parent as TreeNode<TopicIaEditorNodeData> | undefined)?.data?.isCategory === true;
-    if (!dropOnCategory && !dropWithinCategory) return;
+    const tree = this.suggestionTree();
+    const sourceCategory = tree.find((category) => category.children?.includes(dragNode));
+    const targetCategory = dropNode.data?.isCategory ? dropNode : tree.find((category) => category.children?.includes(dropNode));
+    if (!sourceCategory || !targetCategory?.data?.isCategory) return;
 
-    const dropRow = event.originalEvent?.currentTarget;
-    if (dropOnCategory && dropRow instanceof HTMLElement && event.originalEvent) {
-      const bounds = dropRow.getBoundingClientRect();
-      const pointerY = event.originalEvent.clientY - bounds.top;
-      const droppedBeforeOrAfter = pointerY < bounds.height * 0.25 || pointerY > bounds.height * 0.75;
-      if (droppedBeforeOrAfter) return;
+    const sourceChildren = sourceCategory.children ?? [];
+    const sourceIndex = sourceChildren.indexOf(dragNode);
+    if (sourceIndex < 0) return;
+
+    let targetIndex = 0;
+    if (!dropNode.data?.isCategory) {
+      const targetChildren = targetCategory.children ?? [];
+      const dropIndex = targetChildren.indexOf(dropNode);
+      if (dropIndex < 0) return;
+      const dropRow = event.originalEvent?.currentTarget;
+      const bounds = dropRow instanceof HTMLElement ? dropRow.getBoundingClientRect() : null;
+      const insertAfter = !!bounds && !!event.originalEvent && event.originalEvent.clientY - bounds.top >= bounds.height / 2;
+      targetIndex = dropIndex + (insertAfter ? 1 : 0);
     }
 
-    const previousSections = this.snapshotSuggestionSections();
-    event.accept?.();
-    if (!this.hasValidSuggestionStructure(this.suggestionTree())) {
-      this.suggestionTree.set(this.buildSuggestionTree(previousSections));
-      return;
-    }
+    sourceChildren.splice(sourceIndex, 1);
+    if (sourceCategory === targetCategory && sourceIndex < targetIndex) targetIndex -= 1;
+    targetCategory.children ??= [];
+    targetCategory.children.splice(Math.max(0, Math.min(targetIndex, targetCategory.children.length)), 0, dragNode);
+    targetCategory.expanded = true;
 
-    const category = dropOnCategory ? dropNode : (dropNode.parent as TreeNode<TopicIaEditorNodeData>);
-    category.expanded = true;
-    this.applySuggestionStates(this.suggestionTree());
-    this.suggestionTree.set([...this.suggestionTree()]);
+    this.applySuggestionStates(tree);
+    this.suggestionTree.set([...tree]);
     this.saveTopicPagePlan();
   }
 
@@ -208,31 +217,29 @@ export class TopicIaComponent {
       this.saveTopicPagePlan();
       const plan = this.projectState.getTopicPagePlan(path);
       if (!plan) return;
-      this.generatedHtml.emit(this.topicPageGenerator.generate(this.sourceHtml(), plan));
+      this.generatedHtml.emit(this.topicPageGenerator.generate(this.sourceHtml(), plan, this.metadataIntroduction(plan.sourceLanguage)));
     } finally {
       this.generating.set(false);
     }
   }
 
-  private snapshotSuggestionSections(): TopicPagePlanSection[] {
-    return this.suggestionTree()
-      .filter((node) => node.data?.isCategory && node.data.sectionKey)
-      .map((category) => ({
-        key: category.data!.sectionKey!,
-        items: (category.children ?? [])
-          .filter((node) => !node.data?.isCategory)
-          .map((node) => this.planItemFromNode(node)),
-      }));
+  protected updateIncludeHeroImage(value: boolean): void {
+    this.includeHeroImage.set(value);
+    this.saveTopicPagePlan();
   }
 
-  private hasValidSuggestionStructure(tree: TreeNode<TopicIaEditorNodeData>[]): boolean {
-    const expectedSections: TopicIaSuggestedSectionKey[] = ['mostRequested', 'doormats', 'focusOn', 'features', 'notSuggested'];
-    if (tree.length !== expectedSections.length) return false;
+  private metadataIntroduction(language: 'en' | 'fr'): string {
+    const path = this.pagePath();
+    const node = this.projectState.findNodeByPath(this.projectState.getProject().projectData, path, language);
+    const data = node?.data;
+    if (!data) return '';
 
-    return tree.every((category, index) => {
-      if (!category.data?.isCategory || category.data.sectionKey !== expectedSections[index]) return false;
-      return (category.children ?? []).every((node) => !node.data?.isCategory && !node.children?.length);
-    });
+    const acceptedPrototype = this.tableMetadata.approvalStatus(data) ? data.prototype?.[language].description?.trim() : '';
+    if (acceptedPrototype) return acceptedPrototype;
+
+    const field = data.metadataReview?.[language].description;
+    if (!field || field.status === 'rejected' || field.status === 'noChange') return '';
+    return (field.edited ?? field.ai).trim();
   }
 
   protected previousSectionLabelKey(node: TreeNode<TopicIaEditorNodeData>): string {
@@ -359,6 +366,7 @@ export class TopicIaComponent {
       depth: result.depth,
       crawledAt: result.crawledAt,
       sourceLanguage: /(^|\/)fr(\/|$)/i.test(path) ? 'fr' : 'en',
+      includeHeroImage: this.includeHeroImage(),
       existingTopicPage: this.existingTopicPage(),
       visitsLoaded: result.visitsLoaded,
       breadcrumb: result.breadcrumb.map((item) => ({ ...item })),
@@ -381,11 +389,13 @@ export class TopicIaComponent {
       this.currentSections = new Map();
       this.detectedLevels = new Map();
       this.existingTopicPage.set(false);
+      this.includeHeroImage.set(true);
       this.parentLinkFound.set(null);
       return;
     }
 
     this.depth = plan.depth;
+    this.includeHeroImage.set(plan.includeHeroImage !== false);
     const detectedTree = plan.detectedIa.map((node) => this.restoreDetectedNode(node));
     this.indexDetectedLevels(detectedTree);
     this.currentSections = new Map();
