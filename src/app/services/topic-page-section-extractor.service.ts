@@ -1,7 +1,7 @@
 import { inject, Injectable } from '@angular/core';
 
-import { DoormatService } from '../components/compare/compare-problems/design-components/doormats/doormat.service';
 import { DoormatTemplateNormalizerService } from '../components/compare/compare-problems/design-components/doormats/doormat-template-normalizer.service';
+import { DoormatService } from '../components/compare/compare-problems/design-components/doormats/doormat.service';
 
 export type TopicPageCurrentSection = 'mostRequested' | 'doormats' | 'focusOn' | 'features';
 
@@ -38,11 +38,7 @@ export class TopicPageSectionExtractorService {
     return { isTopicPage: true, sections };
   }
 
-  private supplementRecognizedLegacyDoormats(
-    sourceHtml: string,
-    baseUrl: string,
-    sections: Map<string, TopicPageCurrentLink>,
-  ): void {
+  private supplementRecognizedLegacyDoormats(sourceHtml: string, baseUrl: string, sections: Map<string, TopicPageCurrentLink>): void {
     const source = this.doormatService.parseHtmlDocument(sourceHtml);
     if (!source) return;
 
@@ -89,12 +85,7 @@ export class TopicPageSectionExtractorService {
     return this.cleanText(clone.textContent);
   }
 
-  private collectLinks(
-    containers: Iterable<Element>,
-    section: TopicPageCurrentSection,
-    baseUrl: string,
-    result: Map<string, TopicPageCurrentLink>,
-  ): void {
+  private collectLinks(containers: Iterable<Element>, section: TopicPageCurrentSection, baseUrl: string, result: Map<string, TopicPageCurrentLink>): void {
     for (const container of containers) {
       container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
         if (section === 'features' && this.isSocialMediaLink(link, baseUrl)) return;
@@ -144,9 +135,7 @@ export class TopicPageSectionExtractorService {
     if (!href) return false;
     try {
       const host = new URL(href, baseUrl).hostname.toLowerCase();
-      return ['facebook.com', 'instagram.com', 'linkedin.com', 'threads.net', 'twitter.com', 'x.com', 'youtube.com'].some(
-        (domain) => host === domain || host.endsWith(`.${domain}`),
-      );
+      return ['facebook.com', 'instagram.com', 'linkedin.com', 'threads.net', 'twitter.com', 'x.com', 'youtube.com'].some((domain) => host === domain || host.endsWith(`.${domain}`));
     } catch {
       return false;
     }

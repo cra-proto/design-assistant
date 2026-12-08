@@ -173,9 +173,7 @@ export class DoormatsComponent {
   protected async onIncludeToggle(finding: DoormatFinding, include: boolean): Promise<void> {
     if (finding.severity === 'OK' || this.savingIncludes()) return;
     const previousIssues = this.issues();
-    const updatedIssues = previousIssues.map((issue) =>
-      issue === finding || (!!finding.translationId && issue.translationId === finding.translationId) ? { ...issue, include } : issue,
-    );
+    const updatedIssues = previousIssues.map((issue) => (issue === finding || (!!finding.translationId && issue.translationId === finding.translationId) ? { ...issue, include } : issue));
     this.issues.set(updatedIssues);
     this.savingIncludes.set(true);
     this.error.set(null);

@@ -3,12 +3,12 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslateService } from '@ngx-translate/core';
 
-import { AlertService } from './alerts/alert.service';
 import { DesignComponentsComponent } from './design-components.component';
-import { DoormatAnalysisService } from './doormats/doormat-analysis.service';
-import { DoormatService } from './doormats/doormat.service';
 
 import { CompareService } from '../../../../views/tasks/compare-versions/compare-versions.service';
+import { AlertService } from './alerts/alert.service';
+import { DoormatAnalysisService } from './doormats/doormat-analysis.service';
+import { DoormatService } from './doormats/doormat.service';
 
 describe('DesignComponentsComponent', () => {
   it('uses the canonical Canada.ca page URL as the doormat destination base', () => {

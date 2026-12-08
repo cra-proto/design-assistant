@@ -4,23 +4,17 @@
   <div class="flex flex-row flex-wrap align-items-end gap-3">
     <div class="flex flex-column gap-1">
       <label class="font-semibold" for="topic-ia-depth">{{ 'editPages.templates.topicIa.depth' | translate }}</label>
-      <p-inputnumber [(ngModel)]="depth" inputId="topic-ia-depth" [min]="2" [max]="6" [showButtons]="true" />
+      <p-inputnumber [(ngModel)]="depth" [max]="6" [min]="2" [showButtons]="true" inputId="topic-ia-depth" />
     </div>
-    <p-button
-      [label]="'editPages.templates.topicIa.getSubpages' | translate"
-      icon="pi pi-sitemap"
-      [loading]="loading()"
-      [disabled]="!canonicalUrl()"
-      (onClick)="checkIa()"
-    />
+    <p-button [disabled]="!canonicalUrl()" [label]="'editPages.templates.topicIa.getSubpages' | translate" [loading]="loading()" (onClick)="checkIa()" icon="pi pi-sitemap" />
   </div>
 
   @if (loading()) {
-    <p-progressbar class="block mt-3" [value]="progress()" [showValue]="false" />
+    <p-progressbar [showValue]="false" [value]="progress()" class="block mt-3" />
   }
 
   @if (error()) {
-    <p-message class="block mt-3" severity="error" [text]="'editPages.templates.topicIa.error' | translate" />
+    <p-message [text]="'editPages.templates.topicIa.error' | translate" class="block mt-3" severity="error" />
   }
 
   @if (result(); as iaResult) {
@@ -39,14 +33,14 @@
     <h2>{{ 'editPages.templates.topicIa.suggestedStructure' | translate }}</h2>
     <p>{{ 'editPages.templates.topicIa.suggestedDescription' | translate }}</p>
     @if (!iaResult.visitsLoaded) {
-      <p-message severity="warn" [text]="'editPages.templates.topicIa.visitsUnavailable' | translate" />
+      <p-message [text]="'editPages.templates.topicIa.visitsUnavailable' | translate" severity="warn" />
     }
     <p class="flex align-items-center gap-2 text-color-secondary"><i class="pi pi-arrows-alt"></i>{{ 'editPages.templates.topicIa.dragInstructions' | translate }}</p>
     <p-tree
-      [value]="suggestionDisplayTree()"
       [draggableNodes]="true"
       [droppableNodes]="true"
       [validateDrop]="true"
+      [value]="suggestionDisplayTree()"
       (onNodeDrop)="handleSuggestionDrop($event)"
       draggableScope="topicPageSuggestions"
       droppableScope="topicPageSuggestions"
@@ -55,7 +49,7 @@
         @if (node.data?.isRoot) {
           <span class="flex align-items-center gap-2">
             <i class="pi pi-arrows-alt text-color-secondary" aria-hidden="true"></i>
-            <a class="ia-label" [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
+            <a [href]="nodeUrl(node)" class="ia-label" rel="noopener noreferrer" target="_blank">{{ node.label }}</a>
             @if (nodeVisits(node); as visits) {
               <span class="text-color-secondary">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
             }
@@ -67,7 +61,7 @@
           <span class="flex align-items-center gap-2 w-full">
             <i class="pi pi-arrows-alt cursor-move text-color-secondary" aria-hidden="true"></i>
             <span class="flex align-items-end gap-1">
-              <a class="ia-label flex flex-column" [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">
+              <a [href]="nodeUrl(node)" class="ia-label flex flex-column" rel="noopener noreferrer" target="_blank">
                 <span>{{ nodePrimaryLabel(node) }}</span>
                 @if (nodeSecondaryLabel(node); as secondaryLabel) {
                   <span>{{ secondaryLabel }}</span>
@@ -75,13 +69,17 @@
               </a>
               @if (nodeVisits(node) || nodeLevel(node)) {
                 <span class="text-color-secondary text-sm">
-                  (@if (nodeVisits(node); as visits) {
+                  (
+                  @if (nodeVisits(node); as visits) {
                     {{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }}
                   }
                   @if (nodeLevel(node); as level) {
-                    @if (nodeVisits(node)) {, }
+                    @if (nodeVisits(node)) {
+                      ,
+                    }
                     {{ 'editPages.templates.topicIa.level' | translate }} {{ level }}
-                  })
+                  }
+                  )
                 </span>
               }
             </span>
@@ -98,21 +96,10 @@
 
     <div class="flex flex-row flex-wrap justify-content-end align-items-center gap-3 mt-3">
       <div class="flex align-items-center gap-2">
-        <p-checkbox
-          inputId="topic-ia-include-hero-image"
-          [binary]="true"
-          [ngModel]="includeHeroImage()"
-          (ngModelChange)="updateIncludeHeroImage($event)"
-        />
+        <p-checkbox [binary]="true" [ngModel]="includeHeroImage()" (ngModelChange)="updateIncludeHeroImage($event)" inputId="topic-ia-include-hero-image" />
         <label for="topic-ia-include-hero-image">{{ 'editPages.templates.topicIa.includeTopBannerImage' | translate }}</label>
       </div>
-      <p-button
-        icon="pi pi-file-edit"
-        [label]="'editPages.templates.topicIa.generate' | translate"
-        [loading]="generating()"
-        [disabled]="!sourceHtml()"
-        (onClick)="generateTopicPage()"
-      />
+      <p-button [disabled]="!sourceHtml()" [label]="'editPages.templates.topicIa.generate' | translate" [loading]="generating()" (onClick)="generateTopicPage()" icon="pi pi-file-edit" />
     </div>
 
     <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
@@ -127,8 +114,12 @@
         </ng-template>
         <ng-template #body let-link>
           <tr>
-            <td><a [href]="link.parentUrl" target="_blank" rel="noopener noreferrer">{{ link.parentUrl }}</a></td>
-            <td><a [href]="link.url" target="_blank" rel="noopener noreferrer">{{ link.url }}</a></td>
+            <td>
+              <a [href]="link.parentUrl" rel="noopener noreferrer" target="_blank">{{ link.parentUrl }}</a>
+            </td>
+            <td>
+              <a [href]="link.url" rel="noopener noreferrer" target="_blank">{{ link.url }}</a>
+            </td>
             <td>{{ link.status }}</td>
           </tr>
         </ng-template>
@@ -141,7 +132,7 @@
     @if (iaResult.tree.length) {
       <p-tree [value]="detectedDisplayTree()">
         <ng-template let-node pTemplate="default">
-          <a class="ia-label" [href]="nodeUrl(node)" target="_blank" rel="noopener noreferrer">{{ node.label }}</a>
+          <a [href]="nodeUrl(node)" class="ia-label" rel="noopener noreferrer" target="_blank">{{ node.label }}</a>
           @if (nodeVisits(node); as visits) {
             <span class="text-color-secondary ml-2">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
           }

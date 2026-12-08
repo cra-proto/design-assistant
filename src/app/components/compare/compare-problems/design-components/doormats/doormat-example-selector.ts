@@ -10,12 +10,7 @@ interface MatchedItem {
 const MAX_MATCHED_ITEMS = 2;
 const MAX_TOTAL_ITEMS = 3;
 
-export function selectDoormatExamples(
-  examples: DoormatRewriteExample[],
-  language: DoormatRewriteExampleLanguage,
-  issueIds: string[],
-  format: DoormatExampleFormat,
-): Record<string, unknown>[] {
+export function selectDoormatExamples(examples: DoormatRewriteExample[], language: DoormatRewriteExampleLanguage, issueIds: string[], format: DoormatExampleFormat): Record<string, unknown>[] {
   const selectedIssueIds = new Set(issueIds.filter(Boolean));
   if (!selectedIssueIds.size) return [];
 

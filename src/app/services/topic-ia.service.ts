@@ -279,9 +279,7 @@ export class TopicIaService {
       .sort((a, b) => (b.data?.visits ?? 0) - (a.data?.visits ?? 0))
       .slice(0, 6);
     const mostRequestedUrls = new Set(mostRequested.map((node) => this.normalizeUrl(node.data?.url ?? '')));
-    const notSuggested = deeper
-      .filter((node) => !mostRequestedUrls.has(this.normalizeUrl(node.data?.url ?? '')))
-      .sort((a, b) => (b.data?.visits ?? -1) - (a.data?.visits ?? -1));
+    const notSuggested = deeper.filter((node) => !mostRequestedUrls.has(this.normalizeUrl(node.data?.url ?? ''))).sort((a, b) => (b.data?.visits ?? -1) - (a.data?.visits ?? -1));
 
     return [
       { key: 'mostRequested', nodes: mostRequested },
@@ -311,7 +309,9 @@ export class TopicIaService {
 
   private normalizedPath(url: string): string | null {
     try {
-      return decodeURIComponent(new URL(this.normalizeUrl(url)).pathname).replace(/\/$/, '').toLowerCase();
+      return decodeURIComponent(new URL(this.normalizeUrl(url)).pathname)
+        .replace(/\/$/, '')
+        .toLowerCase();
     } catch {
       return null;
     }

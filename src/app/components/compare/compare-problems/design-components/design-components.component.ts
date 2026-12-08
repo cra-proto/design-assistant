@@ -18,11 +18,12 @@ import { AlertService } from './alerts/alert.service';
 import { DoormatAnalysisService } from './doormats/doormat-analysis.service';
 import { DoormatService } from './doormats/doormat.service';
 
+import { generateUrl } from '../../../../utilities/html/link.util';
+
 import { ALERT_SEVERITY_RANK, AlertGuidanceState, computeAlertCategories, computeAlertMaxSeverity, getAlertCategoryI18nKey } from './alerts/alert.config';
 import { computeDoormatMaxSeverity, DOORMAT_SEVERITY_RANK, DoormatFinding, DoormatGuidanceState, getDoormatIssueI18nKey } from './doormats/doormat.config';
 
 import { coerceInteractiveResultLeadIns, getReportableAlertsFromHtml } from './alerts/alert-reportable.utils';
-import { generateUrl } from '../../../../utilities/html/link.util';
 
 interface GuidanceRow {
   id: 'alerts' | 'doormats';

@@ -171,11 +171,7 @@ export class FetchService {
     return { doc, finalUrl, status: response.status };
   }
 
-  public async fetchLegacyRedirectContentAndStatus(
-    url: string,
-    retries = 1,
-    delay: number | 'random' | 'none' = 'none',
-  ): Promise<{ doc: Document; finalUrl: string; status: number }> {
+  public async fetchLegacyRedirectContentAndStatus(url: string, retries = 1, delay: number | 'random' | 'none' = 'none'): Promise<{ doc: Document; finalUrl: string; status: number }> {
     const trimmedUrl = url.trim();
     let parsedUrl: URL;
     try {

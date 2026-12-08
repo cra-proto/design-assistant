@@ -13,17 +13,17 @@ import { ProgressBarModule } from 'primeng/progressbar';
 import { TableModule } from 'primeng/table';
 import { TreeModule, TreeNodeDropEvent } from 'primeng/tree';
 
-import { TopicIaNodeData, TopicIaResult, TopicIaService, TopicIaSuggestedSectionKey } from '../../../../services/topic-ia.service';
-import { TopicPageCurrentLink, TopicPageSectionExtractorService } from '../../../../services/topic-page-section-extractor.service';
 import { ProjectStateService } from '../../../../services/project-state.service';
 import { StyleTreeNodeService } from '../../../../services/style-treenode.service';
 import { TableMetadataService } from '../../../../services/table-metadata.service';
+import { TopicIaNodeData, TopicIaResult, TopicIaService, TopicIaSuggestedSectionKey } from '../../../../services/topic-ia.service';
 import { TopicPageGeneratorService } from '../../../../services/topic-page-generator.service';
+import { TopicPageCurrentLink, TopicPageSectionExtractorService } from '../../../../services/topic-page-section-extractor.service';
 import { UserSettingsService } from '../../../../services/user-settings.service';
 
-import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanSection } from '../../../../common/data.model';
-
 import { generateUrl } from '../../../../utilities/html/link.util';
+
+import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanSection } from '../../../../common/data.model';
 
 @Component({
   selector: 'aida-topic-ia',
@@ -249,7 +249,10 @@ export class TopicIaComponent {
   private addCurrentLinksMissingFromIa(tree: TreeNode<TopicIaEditorNodeData>[]): void {
     if (!this.existingTopicPage()) return;
     const existingUrls = new Set(
-      tree.flatMap((category) => category.children ?? []).map((node) => this.sectionExtractor.normalizeUrl(node.data?.url ?? '')).filter(Boolean),
+      tree
+        .flatMap((category) => category.children ?? [])
+        .map((node) => this.sectionExtractor.normalizeUrl(node.data?.url ?? ''))
+        .filter(Boolean),
     );
 
     for (const [url, current] of this.currentSections) {
@@ -306,12 +309,8 @@ export class TopicIaComponent {
     const notSuggested = tree.find((node) => node.data?.sectionKey === 'notSuggested');
     if (!notSuggested?.children?.length) return;
     const hasPill = (node: TreeNode<TopicIaEditorNodeData>): boolean =>
-      node.data?.missingFromIa === true ||
-      (!!node.data?.currentSection && ['move', 'remove', 'missingIaMove'].includes(node.data.diffState ?? ''));
-    notSuggested.children = [
-      ...notSuggested.children.filter(hasPill),
-      ...notSuggested.children.filter((node) => !hasPill(node)),
-    ];
+      node.data?.missingFromIa === true || (!!node.data?.currentSection && ['move', 'remove', 'missingIaMove'].includes(node.data.diffState ?? ''));
+    notSuggested.children = [...notSuggested.children.filter(hasPill), ...notSuggested.children.filter((node) => !hasPill(node))];
   }
 
   private buildSuggestionTree(sections: TopicPagePlanSection[]): TreeNode<TopicIaEditorNodeData>[] {

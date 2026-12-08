@@ -7,10 +7,7 @@ export interface DoormatTemplateNormalizationResult {
 
 @Injectable({ providedIn: 'root' })
 export class DoormatTemplateNormalizerService {
-
-  normalizeLegacyDoormats(
-    html: string,
-  ): DoormatTemplateNormalizationResult {
+  normalizeLegacyDoormats(html: string): DoormatTemplateNormalizationResult {
     if (!html || !this.hasLegacyDoormatMarkup(html)) {
       return { html, changed: false };
     }
@@ -18,11 +15,7 @@ export class DoormatTemplateNormalizerService {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     let changed = false;
 
-    Array.from(
-      doc.body.querySelectorAll<HTMLElement>(
-        '.mwsdoormat-links-container.section, .mwsdoormat-links-container',
-      ),
-    ).forEach((container) => {
+    Array.from(doc.body.querySelectorAll<HTMLElement>('.mwsdoormat-links-container.section, .mwsdoormat-links-container')).forEach((container) => {
       const modernSection = this.buildModernSection(container);
       if (!modernSection) return;
       container.replaceWith(modernSection);
@@ -66,35 +59,26 @@ export class DoormatTemplateNormalizerService {
       /\b(?:mwsdoormat-links-container|gc-drmt)\b/.test(html) ||
       /\bgc-srvinfo\b/.test(html) ||
       /\blist-group\b/.test(html) ||
-      /\b(?:Services and information|Services et renseignements|Services et information|Topics|Sujets)\b/.test(
-        html,
-      )
+      /\b(?:Services and information|Services et renseignements|Services et information|Topics|Sujets)\b/.test(html)
     );
   }
 
   private normalizeGcSrvinfoLayouts(doc: Document): boolean {
     let changed = false;
 
-    Array.from(doc.body.querySelectorAll<HTMLElement>('.gc-srvinfo')).forEach(
-      (section) => {
-        if (this.removeGridClasses(section)) {
-          changed = true;
-        }
+    Array.from(doc.body.querySelectorAll<HTMLElement>('.gc-srvinfo')).forEach((section) => {
+      if (this.removeGridClasses(section)) {
+        changed = true;
+      }
 
-        Array.from(section.children)
-          .filter(
-            (child): child is HTMLElement =>
-              child instanceof HTMLElement &&
-              child.classList.contains('row') &&
-              child.classList.contains('wb-eqht'),
-          )
-          .forEach((row) => {
-            row.classList.remove('wb-eqht');
-            row.classList.add('wb-eqht-grd');
-            changed = true;
-          });
-      },
-    );
+      Array.from(section.children)
+        .filter((child): child is HTMLElement => child instanceof HTMLElement && child.classList.contains('row') && child.classList.contains('wb-eqht'))
+        .forEach((row) => {
+          row.classList.remove('wb-eqht');
+          row.classList.add('wb-eqht-grd');
+          changed = true;
+        });
+    });
 
     return changed;
   }
@@ -102,9 +86,7 @@ export class DoormatTemplateNormalizerService {
   private normalizeLegacyListGroupTopicDoormats(doc: Document): boolean {
     let changed = false;
 
-    Array.from(
-      doc.body.querySelectorAll<HTMLElement>('main ul.list-group'),
-    ).forEach((list) => {
+    Array.from(doc.body.querySelectorAll<HTMLElement>('main ul.list-group')).forEach((list) => {
       if (!this.isLegacyTopicListGroup(list)) return;
       const section = this.buildModernSectionFromLegacyListGroup(list);
       if (!section) return;
@@ -122,9 +104,7 @@ export class DoormatTemplateNormalizerService {
     return changed;
   }
 
-  private buildModernSectionFromLegacyListGroup(
-    list: HTMLElement,
-  ): HTMLElement | null {
+  private buildModernSectionFromLegacyListGroup(list: HTMLElement): HTMLElement | null {
     const items = Array.from(list.children)
       .filter((child): child is HTMLElement => child.matches('li'))
       .map((item) => {
@@ -142,27 +122,19 @@ export class DoormatTemplateNormalizerService {
     section.className = 'gc-srvinfo';
 
     const heading = doc.createElement('h2');
-    heading.textContent =
-      this.cleanVisibleText(this.findLegacyTopicListHeading(list)?.textContent) ||
-      'Services and information';
+    heading.textContent = this.cleanVisibleText(this.findLegacyTopicListHeading(list)?.textContent) || 'Services and information';
     section.appendChild(heading);
 
     const row = doc.createElement('div');
     row.className = 'row wb-eqht-grd';
-    row.innerHTML = items
-      .map((item) => this.buildServiceItemHtml(item))
-      .join('\n');
+    row.innerHTML = items.map((item) => this.buildServiceItemHtml(item)).join('\n');
     section.appendChild(row);
 
     return section;
   }
 
   private isLegacyTopicListGroup(list: HTMLElement): boolean {
-    if (
-      list.closest(
-        'nav, header, footer, aside, details, [hidden], [aria-hidden="true"], .gc-most-requested, .pagedetails, .gc-srvinfo, .gc-subway',
-      )
-    ) {
+    if (list.closest('nav, header, footer, aside, details, [hidden], [aria-hidden="true"], .gc-most-requested, .pagedetails, .gc-srvinfo, .gc-subway')) {
       return false;
     }
 
@@ -174,21 +146,13 @@ export class DoormatTemplateNormalizerService {
       }).length;
     if (qualifyingItemCount < 2) return false;
 
-    return (
-      !!this.findLegacyTopicListHeading(list) ||
-      list.classList.contains('background-medium') ||
-      !!list.querySelector('.background-medium')
-    );
+    return !!this.findLegacyTopicListHeading(list) || list.classList.contains('background-medium') || !!list.querySelector('.background-medium');
   }
 
   private getLegacyListGroupItemDescription(item: HTMLElement): string {
     const clone = item.cloneNode(true) as HTMLElement;
     clone.querySelector('a[href]')?.remove();
-    clone
-      .querySelectorAll(
-        'ul, ol, nav, details, [hidden], [aria-hidden="true"], .pagedetails',
-      )
-      .forEach((element) => element.remove());
+    clone.querySelectorAll('ul, ol, nav, details, [hidden], [aria-hidden="true"], .pagedetails').forEach((element) => element.remove());
     return this.cleanVisibleText(clone.textContent);
   }
 
@@ -208,36 +172,19 @@ export class DoormatTemplateNormalizerService {
 
     heading.parentElement?.insertBefore(section, heading);
     heading.remove();
-    groups
-      .flatMap((group) => group.sourceNodes)
-      .forEach((node) => node.parentElement?.removeChild(node));
+    groups.flatMap((group) => group.sourceNodes).forEach((node) => node.parentElement?.removeChild(node));
     return true;
   }
 
   private findLegacyHeadingTopicSection(doc: Document): HTMLElement | null {
-    return (
-      Array.from(
-        doc.body.querySelectorAll<HTMLElement>('main h2, main h3, h2, h3'),
-      ).find((heading) =>
-        this.isGenericLegacyHeading(
-          this.cleanVisibleText(heading.textContent),
-        ),
-      ) ?? null
-    );
+    return Array.from(doc.body.querySelectorAll<HTMLElement>('main h2, main h3, h2, h3')).find((heading) => this.isGenericLegacyHeading(this.cleanVisibleText(heading.textContent))) ?? null;
   }
 
-  private collectLegacyHeadingTopicItems(
-    heading: HTMLElement,
-  ): Array<{ item: HTMLElement; sourceNodes: HTMLElement[] }> {
+  private collectLegacyHeadingTopicItems(heading: HTMLElement): Array<{ item: HTMLElement; sourceNodes: HTMLElement[] }> {
     const items: Array<{ item: HTMLElement; sourceNodes: HTMLElement[] }> = [];
     let current = heading.nextElementSibling as HTMLElement | null;
     while (current) {
-      if (
-        current.matches('h2') &&
-          !this.isGenericLegacyHeading(
-          this.cleanVisibleText(current.textContent),
-        )
-      ) {
+      if (current.matches('h2') && !this.isGenericLegacyHeading(this.cleanVisibleText(current.textContent))) {
         break;
       }
       if (current.matches('h2, h3')) {
@@ -273,11 +220,7 @@ export class DoormatTemplateNormalizerService {
     while (current) {
       if (current.matches('h2, h3')) {
         const text = this.cleanVisibleText(current.textContent).toLowerCase();
-        return /^(services and information|topics|services et renseignements|services et information|sujets)$/.test(
-          text,
-        )
-          ? current
-          : null;
+        return /^(services and information|topics|services et renseignements|services et information|sujets)$/.test(text) ? current : null;
       }
       if (current.matches('h1')) return null;
       current = current.previousElementSibling as HTMLElement | null;
@@ -287,9 +230,7 @@ export class DoormatTemplateNormalizerService {
 
   private removeGridClasses(element: HTMLElement): boolean {
     const gridClassPattern = /^col-(?:xs|sm|md|lg|xl)-\d+$/;
-    const classesToRemove = Array.from(element.classList).filter((className) =>
-      gridClassPattern.test(className),
-    );
+    const classesToRemove = Array.from(element.classList).filter((className) => gridClassPattern.test(className));
     classesToRemove.forEach((className) => element.classList.remove(className));
     return classesToRemove.length > 0;
   }
@@ -312,66 +253,42 @@ export class DoormatTemplateNormalizerService {
 
     const row = doc.createElement('div');
     row.className = 'row wb-eqht-grd';
-    row.innerHTML = items
-      .map((item) => this.buildServiceItemHtml(item))
-      .join('\n');
+    row.innerHTML = items.map((item) => this.buildServiceItemHtml(item)).join('\n');
     section.appendChild(row);
 
     return section;
   }
 
-  private extractLegacyItems(
-    container: HTMLElement,
-  ): { href: string; label: string; description: string }[] {
+  private extractLegacyItems(container: HTMLElement): { href: string; label: string; description: string }[] {
     return Array.from(container.querySelectorAll<HTMLElement>('.gc-drmt'))
       .map((item) => {
-        const link =
-          item.querySelector<HTMLAnchorElement>('h2 a[href], h3 a[href]') ??
-          item.querySelector<HTMLAnchorElement>('a[href]');
+        const link = item.querySelector<HTMLAnchorElement>('h2 a[href], h3 a[href]') ?? item.querySelector<HTMLAnchorElement>('a[href]');
         const href = link?.getAttribute('href')?.trim() ?? '';
         const label = this.cleanVisibleText(link?.textContent);
-        const description = this.cleanVisibleText(
-          item.querySelector('p')?.textContent,
-        );
+        const description = this.cleanVisibleText(item.querySelector('p')?.textContent);
         return { href, label, description };
       })
       .filter((item) => item.href && item.label);
   }
 
-  private buildStandaloneModernSection(
-    doc: Document,
-  ): { source: HTMLElement; section: HTMLElement } | null {
+  private buildStandaloneModernSection(doc: Document): { source: HTMLElement; section: HTMLElement } | null {
     const legacyItems = Array.from(doc.body.querySelectorAll<HTMLElement>('.gc-drmt'));
     if (!legacyItems.length) return null;
 
-    const source =
-      legacyItems[0].closest<HTMLElement>('.row') ??
-      legacyItems[0].parentElement;
+    const source = legacyItems[0].closest<HTMLElement>('.row') ?? legacyItems[0].parentElement;
     if (!source) return null;
 
-    const section = this.buildModernSectionFromItems(
-      doc,
-      legacyItems,
-      this.findStandaloneSectionHeading(legacyItems[0]),
-    );
+    const section = this.buildModernSectionFromItems(doc, legacyItems, this.findStandaloneSectionHeading(legacyItems[0]));
     return section ? { source, section } : null;
   }
 
-  private buildModernSectionFromItems(
-    doc: Document,
-    legacyItems: HTMLElement[],
-    sectionHeading: string,
-  ): HTMLElement | null {
+  private buildModernSectionFromItems(doc: Document, legacyItems: HTMLElement[], sectionHeading: string): HTMLElement | null {
     const items = legacyItems
       .map((item) => {
-        const link =
-          item.querySelector<HTMLAnchorElement>('h2 a[href], h3 a[href]') ??
-          item.querySelector<HTMLAnchorElement>('a[href]');
+        const link = item.querySelector<HTMLAnchorElement>('h2 a[href], h3 a[href]') ?? item.querySelector<HTMLAnchorElement>('a[href]');
         const href = link?.getAttribute('href')?.trim() ?? '';
         const label = this.cleanVisibleText(link?.textContent);
-        const description = this.cleanVisibleText(
-          item.querySelector('p')?.textContent,
-        );
+        const description = this.cleanVisibleText(item.querySelector('p')?.textContent);
         return { href, label, description };
       })
       .filter((item) => item.href && item.label);
@@ -390,9 +307,7 @@ export class DoormatTemplateNormalizerService {
 
     const row = doc.createElement('div');
     row.className = 'row wb-eqht-grd';
-    row.innerHTML = items
-      .map((item) => this.buildServiceItemHtml(item))
-      .join('\n');
+    row.innerHTML = items.map((item) => this.buildServiceItemHtml(item)).join('\n');
     section.appendChild(row);
 
     return section;
@@ -414,9 +329,7 @@ export class DoormatTemplateNormalizerService {
   }
 
   private getModernSectionHeading(container: HTMLElement): string {
-    const legacyHeading = Array.from(
-      container.children,
-    ).find((child): child is HTMLElement => child.matches('h2, h3'));
+    const legacyHeading = Array.from(container.children).find((child): child is HTMLElement => child.matches('h2, h3'));
     const headingText = this.cleanVisibleText(legacyHeading?.textContent);
     if (!headingText || this.isGenericLegacyHeading(headingText)) {
       return 'Services and information';
@@ -425,23 +338,17 @@ export class DoormatTemplateNormalizerService {
   }
 
   private hasGenericLegacyHeading(container: HTMLElement): boolean {
-    const legacyHeading = Array.from(
-      container.children,
-    ).find((child): child is HTMLElement => child.matches('h2, h3'));
+    const legacyHeading = Array.from(container.children).find((child): child is HTMLElement => child.matches('h2, h3'));
     return this.isGenericLegacyHeading(legacyHeading?.textContent);
   }
 
   private isGenericLegacyHeading(value: string | null | undefined): boolean {
-    return /^(topics|services and information|services et renseignements|services et information|sujets)$/.test(
-      this.cleanVisibleText(value).toLowerCase(),
-    );
+    return /^(topics|services and information|services et renseignements|services et information|sujets)$/.test(this.cleanVisibleText(value).toLowerCase());
   }
 
   private serializeParsedHtmlLikeInput(originalHtml: string, doc: Document): string {
     if (/<html[\s>]/i.test(originalHtml)) {
-      const doctype = originalHtml.trimStart().toLowerCase().startsWith('<!doctype')
-        ? '<!doctype html>\n'
-        : '';
+      const doctype = originalHtml.trimStart().toLowerCase().startsWith('<!doctype') ? '<!doctype html>\n' : '';
       return `${doctype}${doc.documentElement.outerHTML}`;
     }
     if (/<body[\s>]/i.test(originalHtml)) {
@@ -460,11 +367,6 @@ export class DoormatTemplateNormalizerService {
   }
 
   private escapeHtml(value: string): string {
-    return value
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
+    return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 }

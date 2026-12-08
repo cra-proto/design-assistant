@@ -1,20 +1,20 @@
 import { inject, Injectable } from '@angular/core';
 
-import { HtmlNormalizationService } from '../../../../../services/html-normalization.service';
 import { OpenRouterService } from '../../../../../services/ai/openrouter.service';
-import { DoormatIssueData } from '../../../../../common/data.model';
-import {
-  MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE,
-  MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE,
-} from '../../../../../common/doormat-placeholder.config';
-import { DoormatRewriteExamples } from '../../../../../common/prompts/doormat-rewrite.examples';
-import { PagePrompts } from '../../../../../common/prompts/page.prompts';
-import { ChatMessage, PagePromptKey } from '../../../../../common/prompts/prompt.model';
-import { DoormatSummary } from './doormat.config';
+import { HtmlNormalizationService } from '../../../../../services/html-normalization.service';
 import { DoormatAnalysisService } from './doormat-analysis.service';
 import { DoormatTemplateNormalizerService } from './doormat-template-normalizer.service';
-import { cleanAllDoormatTrailingPunctuation, cleanDoormatElementTrailingPunctuation } from './doormat-punctuation';
+
+import { MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE, MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE } from '../../../../../common/doormat-placeholder.config';
+import { DoormatSummary } from './doormat.config';
+
+import { DoormatIssueData } from '../../../../../common/data.model';
+import { ChatMessage, PagePromptKey } from '../../../../../common/prompts/prompt.model';
+
+import { DoormatRewriteExamples } from '../../../../../common/prompts/doormat-rewrite.examples';
+import { PagePrompts } from '../../../../../common/prompts/page.prompts';
 import { selectDoormatExamples } from './doormat-example-selector';
+import { cleanAllDoormatTrailingPunctuation, cleanDoormatElementTrailingPunctuation } from './doormat-punctuation';
 
 export interface DoormatRewriteResult {
   formattedHtml: string;
@@ -48,13 +48,7 @@ export class DoormatRewriteOrchestratorService {
   private readonly openRouter = inject(OpenRouterService);
   private readonly templateNormalizer = inject(DoormatTemplateNormalizerService);
 
-  async generateRecommendations(params: {
-    html: string;
-    issues: DoormatIssueData[];
-    preferredModel?: string;
-    pageUrl?: string;
-    includeExamples?: boolean;
-  }): Promise<DoormatRewriteResult> {
+  async generateRecommendations(params: { html: string; issues: DoormatIssueData[]; preferredModel?: string; pageUrl?: string; includeExamples?: boolean }): Promise<DoormatRewriteResult> {
     const normalized = this.templateNormalizer.normalizeLegacyDoormats(params.html);
     const sourceHtml = normalized.html;
     const context = await this.analysis.buildRewriteContext(sourceHtml, params.pageUrl);
@@ -69,20 +63,14 @@ export class DoormatRewriteOrchestratorService {
     const redirectedHtml = this.applyVerifiedRedirects(sourceHtml, context.summaries, redirectReplacements);
     const summaries = context.summaries.map((summary) => ({
       ...summary,
-      href: redirectReplacements.has(summary.index)
-        ? this.formatVerifiedRedirectHref(summary.href, redirectReplacements.get(summary.index)!)
-        : summary.href,
+      href: redirectReplacements.has(summary.index) ? this.formatVerifiedRedirectHref(summary.href, redirectReplacements.get(summary.index)!) : summary.href,
     }));
     const punctuationIndexes = this.getAffectedIndexes(
       selectedIssues.filter((issue) => issue.issueId === 'description-trailing-punctuation'),
       summaries,
     );
     const htmlForRewrite = this.cleanSelectedDescriptionPunctuation(redirectedHtml, summaries, punctuationIndexes);
-    const brokenIndexes = new Set(
-      params.issues
-        .filter((issue) => issue.issueId === 'broken-link' && typeof issue.doormatIndex === 'number')
-        .map((issue) => issue.doormatIndex!),
-    );
+    const brokenIndexes = new Set(params.issues.filter((issue) => issue.issueId === 'broken-link' && typeof issue.doormatIndex === 'number').map((issue) => issue.doormatIndex!));
     const modelIssues = this.excludeIndexes(
       selectedIssues.filter((issue) => !LOCAL_ONLY_ISSUES.has(issue.issueId) && !MANUAL_REVIEW_ISSUES.has(issue.issueId)),
       brokenIndexes,
@@ -105,12 +93,16 @@ export class DoormatRewriteOrchestratorService {
     );
     const requiredIndexes = this.getRequiredChangeIndexes(modelIssues, summaries);
     const prompt = PagePrompts[PagePromptKey.Doormats].task;
-    const examples = params.includeExamples === false
-      ? []
-      : selectDoormatExamples(DoormatRewriteExamples, context.language, modelIssues.map((issue) => issue.issueId), 'before-after');
-    const destinationByIndex = new Map(
-      context.doormats.map((doormat) => [Number(doormat['doormatIndex']), doormat]),
-    );
+    const examples =
+      params.includeExamples === false
+        ? []
+        : selectDoormatExamples(
+            DoormatRewriteExamples,
+            context.language,
+            modelIssues.map((issue) => issue.issueId),
+            'before-after',
+          );
+    const destinationByIndex = new Map(context.doormats.map((doormat) => [Number(doormat['doormatIndex']), doormat]));
 
     const response = await this.sendRewriteRequest(
       prompt,
@@ -126,9 +118,15 @@ export class DoormatRewriteOrchestratorService {
     if (unchangedRequired.size) {
       const repairIssues = this.limitIssuesToIndexes(modelIssues, unchangedRequired, summaries);
       if (repairIssues.length) {
-        const repairExamples = params.includeExamples === false
-          ? []
-          : selectDoormatExamples(DoormatRewriteExamples, context.language, repairIssues.map((issue) => issue.issueId), 'before-after');
+        const repairExamples =
+          params.includeExamples === false
+            ? []
+            : selectDoormatExamples(
+                DoormatRewriteExamples,
+                context.language,
+                repairIssues.map((issue) => issue.issueId),
+                'before-after',
+              );
         const repair = await this.sendRewriteRequest(
           prompt,
           this.buildRepairPayload(patchedHtml, repairIssues, summaries, unchangedRequired, destinationByIndex, repairExamples),
@@ -153,11 +151,7 @@ export class DoormatRewriteOrchestratorService {
     };
   }
 
-  private async sendRewriteRequest(
-    prompt: string,
-    payload: Record<string, unknown>,
-    preferredModel?: string,
-  ): Promise<{ html: string; model?: string }> {
+  private async sendRewriteRequest(prompt: string, payload: Record<string, unknown>, preferredModel?: string): Promise<{ html: string; model?: string }> {
     const messages: ChatMessage[] = [
       { role: 'system', content: prompt },
       { role: 'user', content: JSON.stringify(payload) },
@@ -184,12 +178,16 @@ export class DoormatRewriteOrchestratorService {
       page_html: html,
       topic_doormat_issue_analysis: {
         status: 'selected-issues',
-        instruction:
-          'Fix the selected issues where safe. Preserve hrefs, order, Fieldflow controls, unrelated doormats, and unrelated page HTML.',
+        instruction: 'Fix the selected issues where safe. Preserve hrefs, order, Fieldflow controls, unrelated doormats, and unrelated page HTML.',
         selected_issues: issues.map((issue) => this.toIssuePayload(issue)),
       },
       doormats_with_selected_issues: Array.from(affectedIndexes)
-        .map((index) => this.toDestinationPayload(summaries.find((summary) => summary.index === index), destinationByIndex.get(index)))
+        .map((index) =>
+          this.toDestinationPayload(
+            summaries.find((summary) => summary.index === index),
+            destinationByIndex.get(index),
+          ),
+        )
         .filter((item): item is Record<string, unknown> => !!item),
       ...(featureTargets.length
         ? {
@@ -225,7 +223,12 @@ export class DoormatRewriteOrchestratorService {
         affected_doormat_indexes: Array.from(requiredIndexes),
       },
       doormats_requiring_repair: Array.from(requiredIndexes)
-        .map((index) => this.toDestinationPayload(summaries.find((summary) => summary.index === index), destinationByIndex.get(index)))
+        .map((index) =>
+          this.toDestinationPayload(
+            summaries.find((summary) => summary.index === index),
+            destinationByIndex.get(index),
+          ),
+        )
         .filter((item): item is Record<string, unknown> => !!item),
       ...(examples.length ? { topic_doormat_examples: examples } : {}),
     };
@@ -287,7 +290,10 @@ export class DoormatRewriteOrchestratorService {
   }
 
   private getRedirectReplacements(issues: DoormatIssueData[], summaries: DoormatSummary[]): Map<number, string> {
-    const indexes = this.getAffectedIndexes(issues.filter((issue) => issue.issueId === 'redirected-link'), summaries);
+    const indexes = this.getAffectedIndexes(
+      issues.filter((issue) => issue.issueId === 'redirected-link'),
+      summaries,
+    );
     const replacements = new Map<number, string>();
     for (const issue of issues) {
       if (issue.issueId !== 'redirected-link') continue;
@@ -343,11 +349,7 @@ export class DoormatRewriteOrchestratorService {
 
   private async buildFeatureRewriteTargets(html: string, pageUrl?: string): Promise<FeatureRewriteTarget[]> {
     const doc = this.parse(html);
-    const links = Array.from(
-      doc.body.querySelectorAll<HTMLElement>(
-        `.gc-features p[${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE}"]`,
-      ),
-    )
+    const links = Array.from(doc.body.querySelectorAll<HTMLElement>(`.gc-features p[${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE}"]`))
       .map((description) => this.featureLinkForDescription(description))
       .filter((link): link is HTMLAnchorElement => !!link);
     return Promise.all(
@@ -386,11 +388,7 @@ export class DoormatRewriteOrchestratorService {
   }
 
   private findFeatureLinkByHref(doc: Document, href: string): HTMLAnchorElement | null {
-    return (
-      Array.from(doc.body.querySelectorAll<HTMLAnchorElement>('.gc-features h2 a[href], .gc-features h3 a[href]')).find(
-        (link) => link.getAttribute('href') === href,
-      ) ?? null
-    );
+    return Array.from(doc.body.querySelectorAll<HTMLAnchorElement>('.gc-features h2 a[href], .gc-features h3 a[href]')).find((link) => link.getAttribute('href') === href) ?? null;
   }
 
   private applyRewriteToPage(originalHtml: string, rewriteHtml: string, summaries: DoormatSummary[], authorizedIndexes: Set<number>): string {
@@ -429,9 +427,7 @@ export class DoormatRewriteOrchestratorService {
       originalDescription.removeAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE);
       return;
     }
-    const fieldflowContainer = Array.from(originalDescription.childNodes).find(
-      (node) => node === fieldflow || (node instanceof Element && node.contains(fieldflow)),
-    );
+    const fieldflowContainer = Array.from(originalDescription.childNodes).find((node) => node === fieldflow || (node instanceof Element && node.contains(fieldflow)));
     if (!fieldflowContainer) return;
     while (originalDescription.firstChild && originalDescription.firstChild !== fieldflowContainer) {
       originalDescription.firstChild.remove();
@@ -566,7 +562,11 @@ export class DoormatRewriteOrchestratorService {
   }
 
   private extractRewriteHtml(raw: string): string {
-    const stripped = raw.trim().replace(/^```(?:html|json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const stripped = raw
+      .trim()
+      .replace(/^```(?:html|json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
     if (stripped.startsWith('<')) return stripped;
     try {
       const parsed = JSON.parse(stripped) as Record<string, unknown>;

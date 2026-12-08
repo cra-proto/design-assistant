@@ -1,18 +1,16 @@
 import { inject, Injectable } from '@angular/core';
+
 import { TranslateService } from '@ngx-translate/core';
 
-import { TopicPagePlan, TopicPagePlanItem, TopicPagePlanSectionKey } from '../common/data.model';
 import {
   MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE,
   MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY,
   MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE,
   MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE,
 } from '../common/doormat-placeholder.config';
-import {
-  MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE,
-  MISSING_INTRODUCTION_PLACEHOLDER_KEY,
-  MISSING_INTRODUCTION_PLACEHOLDER_VALUE,
-} from '../common/intro-placeholder.config';
+import { MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE, MISSING_INTRODUCTION_PLACEHOLDER_KEY, MISSING_INTRODUCTION_PLACEHOLDER_VALUE } from '../common/intro-placeholder.config';
+
+import { TopicPagePlan, TopicPagePlanItem, TopicPagePlanSectionKey } from '../common/data.model';
 
 @Injectable({ providedIn: 'root' })
 export class TopicPageGeneratorService {
@@ -227,11 +225,7 @@ export class TopicPageGeneratorService {
   }
 
   private heroImageHtml(): string {
-    return [
-      '<div class="col-md-6 hidden-sm hidden-xs">',
-      '  <img src="https://dummyimage.com/520x200/000000/FFFFFF.png" alt="" class="img-responsive pull-right mrgn-tp-lg">',
-      '</div>',
-    ].join('\n');
+    return ['<div class="col-md-6 hidden-sm hidden-xs">', '  <img src="https://dummyimage.com/520x200/000000/FFFFFF.png" alt="" class="img-responsive pull-right mrgn-tp-lg">', '</div>'].join('\n');
   }
 
   private socialFeatureColumn(language: 'en' | 'fr'): string {
@@ -314,7 +308,10 @@ export class TopicPageGeneratorService {
       url.search = '';
       return url.toString().replace(/\/$/, '');
     } catch {
-      return value.trim().replace(/[?#].*$/, '').replace(/\/$/, '');
+      return value
+        .trim()
+        .replace(/[?#].*$/, '')
+        .replace(/\/$/, '');
     }
   }
 
@@ -339,9 +336,7 @@ export class TopicPageGeneratorService {
     if (candidates.length) return candidates[0].outerHTML;
     const metadataDescription = metadataIntroduction.trim();
     if (metadataDescription) return `<p>${this.escapeHtml(metadataDescription)}</p>`;
-    return `<p ${MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_INTRODUCTION_PLACEHOLDER_VALUE}">${this.escapeHtml(
-      this.translate.instant(MISSING_INTRODUCTION_PLACEHOLDER_KEY),
-    )}</p>`;
+    return `<p ${MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_INTRODUCTION_PLACEHOLDER_VALUE}">${this.escapeHtml(this.translate.instant(MISSING_INTRODUCTION_PLACEHOLDER_KEY))}</p>`;
   }
 
   private rescueLinksHtml(doc: Document): string {

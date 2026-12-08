@@ -15,8 +15,7 @@ import { CompareTemplatesComponent } from '../../../components/compare/compare-t
 import { CompareToolsComponent } from '../../../components/compare/compare-tools/compare-tools.component';
 import { EditNodeComponent } from '../../../components/edit-node/edit-node.component';
 
-import { htmlProcessingResult } from '../../../services/html-normalization.service';
-import { HtmlNormalizationService } from '../../../services/html-normalization.service';
+import { HtmlNormalizationService, htmlProcessingResult } from '../../../services/html-normalization.service';
 import { ProjectCacheService } from '../../../services/project-cache.service';
 import { ProjectStateService } from '../../../services/project-state.service';
 import { StyleCardService } from '../../../services/style-card.service';
@@ -26,7 +25,18 @@ import { environment } from '../../../../environments/environment';
 
 @Component({
   selector: 'aida-compare-versions',
-  imports: [FormsModule, TranslatePipe, TabsModule, CompareProblemsComponent, CompareRenderedComponent, CompareSelectComponent, CompareSourceComponent, CompareTemplatesComponent, CompareToolsComponent, EditNodeComponent],
+  imports: [
+    FormsModule,
+    TranslatePipe,
+    TabsModule,
+    CompareProblemsComponent,
+    CompareRenderedComponent,
+    CompareSelectComponent,
+    CompareSourceComponent,
+    CompareTemplatesComponent,
+    CompareToolsComponent,
+    EditNodeComponent,
+  ],
   templateUrl: './compare-versions.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

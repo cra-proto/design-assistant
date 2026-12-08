@@ -46,13 +46,7 @@
 
   <div class="alert-table-actions">
     @if (hasAnalysis()) {
-      <p-button
-        [disabled]="analysisLoading() || clearingResults()"
-        [label]="'problems.clearResults' | translate"
-        (click)="clearResults()"
-        icon="pi pi-trash"
-        severity="secondary"
-      />
+      <p-button [disabled]="analysisLoading() || clearingResults()" [label]="'problems.clearResults' | translate" (click)="clearResults()" icon="pi pi-trash" severity="secondary" />
     }
     <p-button
       [disabled]="analysisLoading() || clearingResults()"

@@ -277,10 +277,7 @@ export class AlertService {
       const expectedHeadingTag = this.cleanString(signal['expected_heading_tag']).toLowerCase();
       const headingTag = this.cleanString(signal['heading_tag']).toLowerCase();
       const hasValidSemanticHierarchy =
-        !!expectedHeadingTag &&
-        signal['heading_hierarchy_valid'] === true &&
-        this.cleanString(signal['heading_source']).toLowerCase() === 'semantic' &&
-        headingTag === expectedHeadingTag;
+        !!expectedHeadingTag && signal['heading_hierarchy_valid'] === true && this.cleanString(signal['heading_source']).toLowerCase() === 'semantic' && headingTag === expectedHeadingTag;
       if (!hasValidSemanticHierarchy) return true;
 
       suppressedAlertIndexes.push(alertIndex);
