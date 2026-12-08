@@ -83,6 +83,7 @@ export class DoormatService {
           href,
           labels: this.extractLabels(item),
           description,
+          hasGeneratedDescriptionPlaceholder: isGeneratedPlaceholder,
           headingLevel: heading ? this.toNumber(heading.tagName.slice(1)) : null,
           itemLinkCount: item?.querySelectorAll('a[href]').length ?? 0,
           fieldflowLinkCount,
@@ -252,7 +253,9 @@ export class DoormatService {
       },
     ];
     for (const configuration of configurations) {
-      const affected = sectionSummaries.filter((summary) => configuration.count(summary) > configuration.limit);
+      const eligibleSummaries =
+        configuration.issueId === 'description-too-long' ? sectionSummaries.filter((summary) => !summary.hasGeneratedDescriptionPlaceholder) : sectionSummaries;
+      const affected = eligibleSummaries.filter((summary) => configuration.count(summary) > configuration.limit);
       if (!affected.length) continue;
       const severity = affected.reduce<DoormatFinding['severity']>((highest, summary) => {
         const count = configuration.count(summary);

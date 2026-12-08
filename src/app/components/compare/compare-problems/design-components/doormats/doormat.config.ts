@@ -14,6 +14,7 @@ export interface DoormatSummary {
   href: string;
   labels: string[];
   description: string;
+  hasGeneratedDescriptionPlaceholder: boolean;
   headingLevel: number | null;
   itemLinkCount: number;
   fieldflowLinkCount: number;

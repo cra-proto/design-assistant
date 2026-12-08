@@ -12,6 +12,8 @@ import { ProjectStateService } from '../../../../../services/project-state.servi
 import { DoormatService } from './doormat.service';
 
 import { hashString } from '../../../../../utilities/html/hash.util';
+import { generatePath } from '../../../../../utilities/html/link.util';
+import { extractIntroductionParagraphs } from '../../../../../utilities/html/introduction.util';
 
 import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.config';
 import { DoormatAnalysis, DoormatFinding, DoormatSeverity, DoormatSummary, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
@@ -46,6 +48,7 @@ interface DestinationContext {
   finalUrl?: string;
   httpStatus?: number;
   breadcrumbParentUrl?: string;
+  alternateLanguageUrl?: string;
   pageType: 'content' | 'topic' | 'subway';
   pageTitle: string;
   pageHeading: string;
@@ -240,7 +243,10 @@ export class DoormatAnalysisService {
     let responseText = sectionAnalysis.responseText;
     if (!responseText) {
       const fallbackFindings = await this.applyDestinationMetadata(
-        this.mergeFindings(localAnalysis.findings, [...this.buildTransportFindings(localAnalysis, payload), ...this.buildIaFindings(localAnalysis, sourceHtml, pagePath, pageUrl)]),
+        this.suppressGeneratedPlaceholderContentGaps(
+          this.mergeFindings(localAnalysis.findings, [...this.buildTransportFindings(localAnalysis, payload), ...this.buildIaFindings(localAnalysis, sourceHtml, pagePath, pageUrl)]),
+          localAnalysis.summaries,
+        ),
         localAnalysis,
         payload,
         pagePath,
@@ -266,7 +272,13 @@ export class DoormatAnalysisService {
       ...this.buildLinkStyleFindings(responseText, localAnalysis),
       ...destinationAssessmentFindings,
     ];
-    const findings = await this.applyDestinationMetadata(this.mergeFindings([...localAnalysis.findings, ...localContextFindings], modelFindings), localAnalysis, payload, pagePath, pageUrl);
+    const findings = await this.applyDestinationMetadata(
+      this.suppressGeneratedPlaceholderContentGaps(this.mergeFindings([...localAnalysis.findings, ...localContextFindings], modelFindings), localAnalysis.summaries),
+      localAnalysis,
+      payload,
+      pagePath,
+      pageUrl,
+    );
     const report = this.storeAnalysis(sourceHtml, pagePath, findings, sectionAnalysis.model ?? preferredModel, false, sectionAnalysis.failedSectionIndexes);
     this.requestFrenchTranslation(pagePath, report, translationRunId);
     await this.persistProject();
@@ -668,6 +680,12 @@ export class DoormatAnalysisService {
       const pageHeading = this.cleanText((main ?? doc).querySelector('h1')?.textContent);
       const breadcrumbParentLink = Array.from(doc.querySelectorAll<HTMLAnchorElement>('.breadcrumb a[href]')).at(-1);
       const breadcrumbParentUrl = breadcrumbParentLink ? (this.resolveDestinationUrl(breadcrumbParentLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined) : undefined;
+      const destinationLanguage = response.finalUrl.includes('/fr/') ? 'fr' : response.finalUrl.includes('/en/') ? 'en' : null;
+      const oppositeLanguage = destinationLanguage === 'fr' ? 'en' : destinationLanguage === 'en' ? 'fr' : null;
+      const alternateLanguageLink = oppositeLanguage ? doc.querySelector<HTMLLinkElement>(`link[rel="alternate"][hreflang^="${oppositeLanguage}"]`) : null;
+      const alternateLanguageUrl = alternateLanguageLink
+        ? (this.resolveDestinationUrl(alternateLanguageLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined)
+        : undefined;
       const destinationDoormats = this.doormatService.extractSummaries(doc);
       const navigationItems = destinationDoormats.length
         ? destinationDoormats.map((summary) => ({
@@ -679,15 +697,10 @@ export class DoormatAnalysisService {
         : this.extractSubwayNavigationItems(doc);
       const pageType: DestinationContext['pageType'] = destinationDoormats.length ? 'topic' : navigationItems.length ? 'subway' : 'content';
       const sectionHeadingElements = main ? Array.from(main.querySelectorAll<HTMLElement>('h2')) : [];
-      const firstSectionHeading = sectionHeadingElements[0] ?? null;
       const heading = (main ?? doc).querySelector<HTMLElement>('h1');
-      const introParagraphs =
-        main && heading
-          ? Array.from(main.querySelectorAll<HTMLElement>('p'))
-              .filter((paragraph) => this.isDestinationIntroParagraph(paragraph, heading, firstSectionHeading))
-              .map((paragraph) => this.cleanText(paragraph.textContent))
-              .filter(Boolean)
-          : [];
+      const introParagraphs = extractIntroductionParagraphs(doc)
+        .map((paragraph) => this.cleanText(paragraph.textContent))
+        .filter(Boolean);
       const sectionHeadings = sectionHeadingElements.map((sectionHeading) => this.cleanText(sectionHeading.textContent)).filter(Boolean);
       const labelEvidence = this.extractDestinationLabelEvidence(doc, main, heading, introParagraphs);
       const mainHtml = this.extractDestinationMainHtml(main);
@@ -699,6 +712,7 @@ export class DoormatAnalysisService {
         finalUrl: response.finalUrl,
         httpStatus: response.status,
         breadcrumbParentUrl,
+        alternateLanguageUrl,
         pageType,
         pageTitle,
         pageHeading,
@@ -795,23 +809,6 @@ export class DoormatAnalysisService {
       .map((element) => ({ ...element, text: element.text.slice(0, DESTINATION_CONTEXT_TEXT_LIMIT) }));
   }
 
-  private isDestinationIntroParagraph(paragraph: HTMLElement, heading: HTMLElement, firstSectionHeading: HTMLElement | null): boolean {
-    if (paragraph.closest('nav, header, footer, aside, details, .alert, [role="alert"], [hidden], [aria-hidden="true"], .breadcrumb, .gc-most-requested, .pagedetails')) return false;
-    const paragraphText = this.cleanText(paragraph.textContent);
-    if (
-      paragraph.querySelector('a[href]') &&
-      /^(?:for (?:more|additional) information|to learn more|pour (?:en savoir plus|plus de renseignements|obtenir plus de renseignements)|pour en apprendre davantage)\b/i.test(
-        paragraphText.toLowerCase(),
-      )
-    )
-      return false;
-    if (/^(?:you may be looking for|vous cherchez peut[- ]être)\s*:?$/i.test(paragraphText)) return false;
-    if (/^(?:formerly known as|précédemment connu(?:e)? sous le nom de)\s*:/i.test(paragraphText)) return false;
-    const followsHeading = !!(heading.compareDocumentPosition(paragraph) & Node.DOCUMENT_POSITION_FOLLOWING);
-    if (!followsHeading) return false;
-    return !firstSectionHeading || !!(paragraph.compareDocumentPosition(firstSectionHeading) & Node.DOCUMENT_POSITION_FOLLOWING);
-  }
-
   private extractDestinationLabelEvidence(doc: Document, main: HTMLElement | null, heading: HTMLElement | null, introParagraphs: string[]): string[] {
     const evidence = new Set<string>();
     const addEvidence = (value: string | null | undefined): void => {
@@ -885,10 +882,26 @@ export class DoormatAnalysisService {
       const oppositeDocument = await this.fetchService.fetchContent(alternateUrl, 'both', 1, 'none', true);
       const oppositeSummaries = this.doormatService.extractSummaries(oppositeDocument);
       if (!oppositeSummaries.length) return;
-      const byPosition = new Map(oppositeSummaries.map((summary) => [`${summary.sectionIndex}|${summary.sectionItemIndex}`, summary]));
-      const sameGlobalCount = oppositeSummaries.length === analysis.summaries.length;
+      const oppositeByDestination = new Map(
+        oppositeSummaries
+          .map((summary) => [this.destinationIdentity(summary.href, alternateUrl), summary] as const)
+          .filter((entry): entry is readonly [string, DoormatSummary] => !!entry[0]),
+      );
+
       for (const summary of analysis.summaries) {
-        const opposite = byPosition.get(`${summary.sectionIndex}|${summary.sectionItemIndex}`) ?? (sameGlobalCount ? oppositeSummaries[summary.index - 1] : undefined);
+        const resolvedUrl = this.resolveDestinationUrl(summary.href, pageUrl);
+        if (!resolvedUrl) continue;
+
+        let contextPromise = this.destinationContextCache.get(resolvedUrl);
+        if (!contextPromise) {
+          contextPromise = this.fetchDestinationContext(resolvedUrl);
+          this.destinationContextCache.set(resolvedUrl, contextPromise);
+        }
+        const destinationContext = await contextPromise;
+        const projectPairedPath = this.projectState.getBothPaths(generatePath(resolvedUrl))?.[oppositeLanguage] ?? '';
+        const projectPairedUrl = this.resolveProjectPageUrl(projectPairedPath, resolvedUrl);
+        const oppositeDestinationUrl = destinationContext.alternateLanguageUrl || projectPairedUrl;
+        const opposite = oppositeByDestination.get(this.destinationIdentity(oppositeDestinationUrl));
         if (!opposite) continue;
         summary.oppositeLanguage = oppositeLanguage;
         summary.oppositeLanguageLinkTextCharacterCount = opposite.linkTextCharacterCount;
@@ -896,6 +909,18 @@ export class DoormatAnalysisService {
       }
     } catch {
       // Opposite-language measurements are supplemental; retain current-language checks when unavailable.
+    }
+  }
+
+  private destinationIdentity(href: string | undefined, baseUrl?: string): string {
+    if (!href) return '';
+    const resolvedUrl = this.resolveDestinationUrl(href, baseUrl);
+    if (!resolvedUrl) return '';
+    try {
+      const url = new URL(resolvedUrl);
+      return `${url.hostname.toLowerCase().replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '') || '/'}`;
+    } catch {
+      return '';
     }
   }
 
@@ -2086,6 +2111,12 @@ export class DoormatAnalysisService {
       const excerpt = text.length > 160 ? `${text.slice(0, 157)}…` : text;
       return `${id} (“${excerpt}”)`;
     });
+  }
+
+  private suppressGeneratedPlaceholderContentGaps(findings: DoormatFinding[], summaries: DoormatSummary[]): DoormatFinding[] {
+    const placeholderIndexes = new Set(summaries.filter((summary) => summary.hasGeneratedDescriptionPlaceholder).map((summary) => summary.index));
+    if (!placeholderIndexes.size) return findings;
+    return findings.filter((finding) => finding.issueId !== 'description-missing-needed-information' || !finding.doormatIndex || !placeholderIndexes.has(finding.doormatIndex));
   }
 
   private mergeFindings(deterministic: DoormatFinding[], model: DoormatFinding[]): DoormatFinding[] {

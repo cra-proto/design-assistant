@@ -9,6 +9,7 @@ import {
   MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE,
 } from '../common/doormat-placeholder.config';
 import { MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE, MISSING_INTRODUCTION_PLACEHOLDER_KEY, MISSING_INTRODUCTION_PLACEHOLDER_VALUE } from '../common/intro-placeholder.config';
+import { extractIntroductionParagraphs } from '../utilities/html/introduction.util';
 
 import { TopicPagePlan, TopicPagePlanItem, TopicPagePlanSectionKey } from '../common/data.model';
 
@@ -19,7 +20,7 @@ export class TopicPageGeneratorService {
   usesMetadataIntroduction(sourceHtml: string, metadataIntroduction: string): boolean {
     if (!metadataIntroduction.trim()) return false;
     const source = new DOMParser().parseFromString(sourceHtml, 'text/html');
-    return !this.findIntroduction(source);
+    return !extractIntroductionParagraphs(source).length;
   }
 
   generate(sourceHtml: string, plan: TopicPagePlan, metadataIntroduction = ''): string {
@@ -329,25 +330,11 @@ export class TopicPageGeneratorService {
   }
 
   private introHtml(doc: Document, metadataIntroduction: string): string {
-    const existingIntroduction = this.findIntroduction(doc);
-    if (existingIntroduction) return existingIntroduction.outerHTML;
+    const existingIntroduction = extractIntroductionParagraphs(doc);
+    if (existingIntroduction.length) return existingIntroduction.map((paragraph) => paragraph.outerHTML).join('\n');
     const metadataDescription = metadataIntroduction.trim();
     if (metadataDescription) return `<p>${this.escapeHtml(metadataDescription)}</p>`;
     return `<p ${MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_INTRODUCTION_PLACEHOLDER_VALUE}">${this.escapeHtml(this.translate.instant(MISSING_INTRODUCTION_PLACEHOLDER_KEY))}</p>`;
-  }
-
-  private findIntroduction(doc: Document): HTMLElement | undefined {
-    const hgroup = doc.querySelector('hgroup#wb-cont');
-    const h1 = hgroup?.querySelector('h1') ?? Array.from(doc.querySelectorAll('h1')).find((candidate) => !candidate.closest('nav'));
-    const heading = hgroup ?? h1;
-    const candidates = Array.from(doc.querySelectorAll<HTMLElement>('p')).filter((paragraph) => {
-      if (!paragraph.textContent?.trim() || paragraph.getAttribute('aria-hidden') === 'true') return false;
-      if (paragraph.closest('nav, header, footer, aside, details, .alert, .gc-most-requested, section.gc-srvinfo, .gc-features, .pagedetails, .gc-subway')) return false;
-      if (/you may be looking for|vous cherchez peut-être/i.test(paragraph.textContent)) return false;
-      if (!heading) return true;
-      return Boolean(paragraph.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_PRECEDING);
-    });
-    return candidates[0];
   }
 
   private rescueLinksHtml(doc: Document): string {
