@@ -1702,7 +1702,7 @@ export class DoormatAnalysisService {
     if (!root) return responseText;
     const taxonomyIds = new Set((taxonomy.issue_categories ?? []).map((category) => this.cleanString(category.id)).filter(Boolean));
     const summariesByIndex = new Map(summaries.map((summary) => [summary.index, summary]));
-    const targets: Array<{
+    const targets: {
       targetType: 'section' | 'doormat';
       issue: Record<string, unknown>;
       issueId: string;
@@ -1711,7 +1711,7 @@ export class DoormatAnalysisService {
       missingEvidence: boolean;
       missingRecommendation: boolean;
       summary?: DoormatSummary;
-    }> = [];
+    }[] = [];
     const addTarget = (targetType: 'section' | 'doormat', issue: Record<string, unknown>, sectionIndex?: number, doormatIndex?: number): void => {
       const issueId = this.cleanString(issue['issue_category']);
       if (!taxonomyIds.has(issueId) || LOCALLY_DERIVED_ISSUE_IDS.has(issueId) || !this.normalizeSeverity(issue['severity'])) return;

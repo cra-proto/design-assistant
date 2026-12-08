@@ -16,6 +16,12 @@ import { TopicPagePlan, TopicPagePlanItem, TopicPagePlanSectionKey } from '../co
 export class TopicPageGeneratorService {
   private readonly translate = inject(TranslateService);
 
+  usesMetadataIntroduction(sourceHtml: string, metadataIntroduction: string): boolean {
+    if (!metadataIntroduction.trim()) return false;
+    const source = new DOMParser().parseFromString(sourceHtml, 'text/html');
+    return !this.findIntroduction(source);
+  }
+
   generate(sourceHtml: string, plan: TopicPagePlan, metadataIntroduction = ''): string {
     const source = new DOMParser().parseFromString(sourceHtml, 'text/html');
     const sourceMain = source.querySelector('main');
@@ -323,6 +329,14 @@ export class TopicPageGeneratorService {
   }
 
   private introHtml(doc: Document, metadataIntroduction: string): string {
+    const existingIntroduction = this.findIntroduction(doc);
+    if (existingIntroduction) return existingIntroduction.outerHTML;
+    const metadataDescription = metadataIntroduction.trim();
+    if (metadataDescription) return `<p>${this.escapeHtml(metadataDescription)}</p>`;
+    return `<p ${MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_INTRODUCTION_PLACEHOLDER_VALUE}">${this.escapeHtml(this.translate.instant(MISSING_INTRODUCTION_PLACEHOLDER_KEY))}</p>`;
+  }
+
+  private findIntroduction(doc: Document): HTMLElement | undefined {
     const hgroup = doc.querySelector('hgroup#wb-cont');
     const h1 = hgroup?.querySelector('h1') ?? Array.from(doc.querySelectorAll('h1')).find((candidate) => !candidate.closest('nav'));
     const heading = hgroup ?? h1;
@@ -333,10 +347,7 @@ export class TopicPageGeneratorService {
       if (!heading) return true;
       return Boolean(paragraph.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_PRECEDING);
     });
-    if (candidates.length) return candidates[0].outerHTML;
-    const metadataDescription = metadataIntroduction.trim();
-    if (metadataDescription) return `<p>${this.escapeHtml(metadataDescription)}</p>`;
-    return `<p ${MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_INTRODUCTION_PLACEHOLDER_VALUE}">${this.escapeHtml(this.translate.instant(MISSING_INTRODUCTION_PLACEHOLDER_KEY))}</p>`;
+    return candidates[0];
   }
 
   private rescueLinksHtml(doc: Document): string {

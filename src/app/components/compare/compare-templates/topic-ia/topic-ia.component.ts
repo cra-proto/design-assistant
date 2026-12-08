@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
-import { TranslatePipe } from '@ngx-translate/core';
+import { marker } from '@colsen1991/ngx-translate-extract-marker';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
-import { MenuItem, TreeDragDropService, TreeNode } from 'primeng/api';
+import { MenuItem, MessageService, TreeDragDropService, TreeNode } from 'primeng/api';
 import { BreadcrumbModule } from 'primeng/breadcrumb';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
@@ -37,13 +38,23 @@ export class TopicIaComponent {
   private readonly topicIaService = inject(TopicIaService);
   private readonly sectionExtractor = inject(TopicPageSectionExtractorService);
   private readonly projectState = inject(ProjectStateService);
+  private readonly messageService = inject(MessageService);
   private readonly styleTreeNodeService = inject(StyleTreeNodeService);
   private readonly tableMetadata = inject(TableMetadataService);
   private readonly topicPageGenerator = inject(TopicPageGeneratorService);
+  private readonly translate = inject(TranslateService);
   private readonly userSettings = inject(UserSettingsService);
   private currentSections = new Map<string, TopicPageCurrentLink>();
   private detectedLevels = new Map<string, number>();
   private loadedPagePath = '';
+
+  private markDynamicTranslations(): void {
+    marker('editPages.templates.topicIa.suggested.doormats');
+    marker('editPages.templates.topicIa.suggested.features');
+    marker('editPages.templates.topicIa.suggested.focusOn');
+    marker('editPages.templates.topicIa.suggested.mostRequested');
+    marker('editPages.templates.topicIa.suggested.notSuggested');
+  }
 
   readonly sourceHtml = input('');
   readonly pagePath = input.required<string>();
@@ -217,7 +228,17 @@ export class TopicIaComponent {
       this.saveTopicPagePlan();
       const plan = this.projectState.getTopicPagePlan(path);
       if (!plan) return;
-      this.generatedHtml.emit(this.topicPageGenerator.generate(this.sourceHtml(), plan, this.metadataIntroduction(plan.sourceLanguage)));
+      const metadataIntroduction = this.metadataIntroduction(plan.sourceLanguage);
+      const usesMetadataIntroduction = this.topicPageGenerator.usesMetadataIntroduction(this.sourceHtml(), metadataIntroduction);
+      this.generatedHtml.emit(this.topicPageGenerator.generate(this.sourceHtml(), plan, metadataIntroduction));
+      if (usesMetadataIntroduction) {
+        this.messageService.add({
+          severity: 'warn',
+          summary: this.translate.instant('editPages.templates.topicIa.generatedIntroductionWarningSummary'),
+          detail: this.translate.instant('editPages.templates.topicIa.generatedIntroductionWarningDetail'),
+          sticky: true,
+        });
+      }
     } finally {
       this.generating.set(false);
     }

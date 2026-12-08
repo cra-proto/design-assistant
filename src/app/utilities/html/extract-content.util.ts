@@ -1,5 +1,3 @@
-import { marker } from '@colsen1991/ngx-translate-extract-marker';
-
 import { generateSHA } from './hash.util';
 import { generatePath, normalizePath } from './link.util';
 import { getHTMLReadability } from './readability.util';

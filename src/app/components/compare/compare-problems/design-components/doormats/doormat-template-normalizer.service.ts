@@ -180,8 +180,8 @@ export class DoormatTemplateNormalizerService {
     return Array.from(doc.body.querySelectorAll<HTMLElement>('main h2, main h3, h2, h3')).find((heading) => this.isGenericLegacyHeading(this.cleanVisibleText(heading.textContent))) ?? null;
   }
 
-  private collectLegacyHeadingTopicItems(heading: HTMLElement): Array<{ item: HTMLElement; sourceNodes: HTMLElement[] }> {
-    const items: Array<{ item: HTMLElement; sourceNodes: HTMLElement[] }> = [];
+  private collectLegacyHeadingTopicItems(heading: HTMLElement): { item: HTMLElement; sourceNodes: HTMLElement[] }[] {
+    const items: { item: HTMLElement; sourceNodes: HTMLElement[] }[] = [];
     let current = heading.nextElementSibling as HTMLElement | null;
     while (current) {
       if (current.matches('h2') && !this.isGenericLegacyHeading(this.cleanVisibleText(current.textContent))) {

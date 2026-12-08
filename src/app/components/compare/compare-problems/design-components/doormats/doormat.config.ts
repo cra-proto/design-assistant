@@ -1,3 +1,5 @@
+import { marker } from '@colsen1991/ngx-translate-extract-marker';
+
 import { DoormatIssueData } from '../../../../../common/data.model';
 
 export type DoormatPageLanguage = 'en' | 'fr';
@@ -94,6 +96,82 @@ export const DOORMAT_SEVERITY_RANK: Record<DoormatSeverity, number> = {
   Low: 1,
   OK: 0,
 };
+
+export function markDoormatDynamicTranslations(): void {
+  marker('problems.doormats.issue.validDropdownEnhancement');
+  marker('problems.doormats.issue.outdatedTemplate');
+  marker('problems.doormats.issue.splitHeadingLink');
+  marker('problems.doormats.issue.multipleLinks');
+  marker('problems.doormats.issue.descriptionContainsLink');
+  marker('problems.doormats.issue.missingDescription');
+  marker('problems.doormats.issue.linkTrailingPunctuation');
+  marker('problems.doormats.issue.descriptionTrailingPunctuation');
+  marker('problems.doormats.issue.tooManyDoormats');
+  marker('problems.doormats.issue.linkNameTooLong');
+  marker('problems.doormats.issue.descriptionTooLong');
+  marker('problems.doormats.issue.descriptionPerson');
+  marker('problems.doormats.issue.duplicateMostRequested');
+  marker('problems.doormats.issue.repeatedDescriptionOpening');
+  marker('problems.doormats.issue.brokenLink');
+  marker('problems.doormats.issue.redirectedLink');
+  marker('problems.doormats.issue.missingNeededDoormat');
+  marker('problems.doormats.issue.unnecessaryDoormat');
+  marker('problems.doormats.issue.mixedLinkStyles');
+  marker('problems.doormats.issue.inconsistentLinkStyle');
+  marker('problems.doormats.issue.contentGap');
+  marker('problems.doormats.issue.destinationMismatch');
+
+  marker('problems.doormats.evidence.validDropdownEnhancement');
+  marker('problems.doormats.evidence.outdatedTemplate');
+  marker('problems.doormats.evidence.splitHeadingLink');
+  marker('problems.doormats.evidence.multipleLinks');
+  marker('problems.doormats.evidence.descriptionContainsLink');
+  marker('problems.doormats.evidence.missingDescription');
+  marker('problems.doormats.evidence.linkTrailingPunctuation');
+  marker('problems.doormats.evidence.descriptionTrailingPunctuation');
+  marker('problems.doormats.evidence.tooManyDoormats');
+  marker('problems.doormats.evidence.linkNameTooLong');
+  marker('problems.doormats.evidence.descriptionTooLong');
+  marker('problems.doormats.evidence.descriptionPerson');
+  marker('problems.doormats.evidence.duplicateMostRequested');
+  marker('problems.doormats.evidence.repeatedDescriptionOpening');
+  marker('problems.doormats.evidence.brokenLink');
+  marker('problems.doormats.evidence.redirectedLink');
+  marker('problems.doormats.evidence.missingNeededDoormat');
+  marker('problems.doormats.evidence.unnecessaryDoormat');
+  marker('problems.doormats.evidence.mixedLinkStyles');
+  marker('problems.doormats.evidence.inconsistentLinkStyle');
+  marker('problems.doormats.evidence.contentGap');
+  marker('problems.doormats.evidence.destinationMismatch');
+
+  marker('problems.doormats.recommendation.validDropdownEnhancement');
+  marker('problems.doormats.recommendation.outdatedTemplate');
+  marker('problems.doormats.recommendation.splitHeadingLink');
+  marker('problems.doormats.recommendation.multipleLinks');
+  marker('problems.doormats.recommendation.descriptionContainsLink');
+  marker('problems.doormats.recommendation.missingDescription');
+  marker('problems.doormats.recommendation.linkTrailingPunctuation');
+  marker('problems.doormats.recommendation.descriptionTrailingPunctuation');
+  marker('problems.doormats.recommendation.tooManyDoormats');
+  marker('problems.doormats.recommendation.linkNameTooLong');
+  marker('problems.doormats.recommendation.descriptionTooLong');
+  marker('problems.doormats.recommendation.descriptionPerson');
+  marker('problems.doormats.recommendation.duplicateMostRequested');
+  marker('problems.doormats.recommendation.repeatedDescriptionOpening');
+  marker('problems.doormats.recommendation.brokenLink');
+  marker('problems.doormats.recommendation.redirectedLink');
+  marker('problems.doormats.recommendation.missingNeededDoormat');
+  marker('problems.doormats.recommendation.unnecessaryDoormat');
+  marker('problems.doormats.recommendation.mixedLinkStyles');
+  marker('problems.doormats.recommendation.inconsistentLinkStyle');
+  marker('problems.doormats.recommendation.contentGap');
+  marker('problems.doormats.recommendation.destinationMismatch');
+
+  marker('problems.doormats.severity.high');
+  marker('problems.doormats.severity.medium');
+  marker('problems.doormats.severity.low');
+  marker('problems.doormats.severity.ok');
+}
 
 const DOORMAT_ISSUE_I18N_KEYS: Record<DoormatDeterministicIssueId, string> = {
   'valid-dropdown-enhancement': 'problems.doormats.issue.validDropdownEnhancement',

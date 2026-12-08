@@ -18,5 +18,5 @@ export class CompareTemplatesComponent {
   readonly pagePath = input.required<string>();
   readonly generatedHtml = output<string>();
 
-  protected selectedTemplate: 'topic' = 'topic';
+  protected selectedTemplate = 'topic' as const;
 }
