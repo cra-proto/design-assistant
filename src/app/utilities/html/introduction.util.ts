@@ -23,8 +23,7 @@ const HEADING_BOUNDARY_EXCLUSION_SELECTOR = ['nav', 'header', 'footer', 'aside',
 
 const RESCUE_LINK_LABEL = /^(?:you may be looking for|vous cherchez peut[-\s]+(?:\u00eatre|etre))\s*:?$/i;
 const FORMER_NAME_LABEL = /^(?:formerly known as|pr(?:\u00e9|e)c(?:\u00e9|e)demment connu(?:e)? sous le nom de)\s*:/i;
-const SUPPLEMENTARY_LINK_LABEL =
-  /^(?:for (?:more|additional) information|to learn more|pour (?:en savoir plus|plus de renseignements|obtenir plus de renseignements)|pour en apprendre davantage)\b/i;
+const SUPPLEMENTARY_LINK_LABEL = /^(?:for (?:more|additional) information|to learn more|pour (?:en savoir plus|plus de renseignements|obtenir plus de renseignements)|pour en apprendre davantage)\b/i;
 
 /**
  * Returns the page's introductory prose in document order.
@@ -43,8 +42,7 @@ export function extractIntroductionParagraphs(doc: Document): HTMLElement[] {
   const heading = hgroup ?? h1;
   const boundary = Array.from(root.querySelectorAll<HTMLElement>(INTRODUCTION_BOUNDARY_SELECTOR)).find(
     (candidate) =>
-      (!heading || !!(heading.compareDocumentPosition(candidate) & Node.DOCUMENT_POSITION_FOLLOWING)) &&
-      (candidate.tagName !== 'H2' || !candidate.closest(HEADING_BOUNDARY_EXCLUSION_SELECTOR)),
+      (!heading || !!(heading.compareDocumentPosition(candidate) & Node.DOCUMENT_POSITION_FOLLOWING)) && (candidate.tagName !== 'H2' || !candidate.closest(HEADING_BOUNDARY_EXCLUSION_SELECTOR)),
   );
 
   return Array.from(root.querySelectorAll<HTMLElement>('p')).filter((paragraph) => {

@@ -2,6 +2,8 @@ import { inject, Injectable } from '@angular/core';
 
 import { TranslateService } from '@ngx-translate/core';
 
+import { extractIntroductionParagraphs } from '../utilities/html/introduction.util';
+
 import {
   MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE,
   MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY,
@@ -9,7 +11,6 @@ import {
   MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE,
 } from '../common/doormat-placeholder.config';
 import { MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE, MISSING_INTRODUCTION_PLACEHOLDER_KEY, MISSING_INTRODUCTION_PLACEHOLDER_VALUE } from '../common/intro-placeholder.config';
-import { extractIntroductionParagraphs } from '../utilities/html/introduction.util';
 
 import { TopicPagePlan, TopicPagePlanItem, TopicPagePlanSectionKey } from '../common/data.model';
 

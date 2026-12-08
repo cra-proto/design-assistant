@@ -12,8 +12,8 @@ import { ProjectStateService } from '../../../../../services/project-state.servi
 import { DoormatService } from './doormat.service';
 
 import { hashString } from '../../../../../utilities/html/hash.util';
-import { generatePath } from '../../../../../utilities/html/link.util';
 import { extractIntroductionParagraphs } from '../../../../../utilities/html/introduction.util';
+import { generatePath } from '../../../../../utilities/html/link.util';
 
 import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.config';
 import { DoormatAnalysis, DoormatFinding, DoormatSeverity, DoormatSummary, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
@@ -683,9 +683,7 @@ export class DoormatAnalysisService {
       const destinationLanguage = response.finalUrl.includes('/fr/') ? 'fr' : response.finalUrl.includes('/en/') ? 'en' : null;
       const oppositeLanguage = destinationLanguage === 'fr' ? 'en' : destinationLanguage === 'en' ? 'fr' : null;
       const alternateLanguageLink = oppositeLanguage ? doc.querySelector<HTMLLinkElement>(`link[rel="alternate"][hreflang^="${oppositeLanguage}"]`) : null;
-      const alternateLanguageUrl = alternateLanguageLink
-        ? (this.resolveDestinationUrl(alternateLanguageLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined)
-        : undefined;
+      const alternateLanguageUrl = alternateLanguageLink ? (this.resolveDestinationUrl(alternateLanguageLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined) : undefined;
       const destinationDoormats = this.doormatService.extractSummaries(doc);
       const navigationItems = destinationDoormats.length
         ? destinationDoormats.map((summary) => ({
@@ -883,9 +881,7 @@ export class DoormatAnalysisService {
       const oppositeSummaries = this.doormatService.extractSummaries(oppositeDocument);
       if (!oppositeSummaries.length) return;
       const oppositeByDestination = new Map(
-        oppositeSummaries
-          .map((summary) => [this.destinationIdentity(summary.href, alternateUrl), summary] as const)
-          .filter((entry): entry is readonly [string, DoormatSummary] => !!entry[0]),
+        oppositeSummaries.map((summary) => [this.destinationIdentity(summary.href, alternateUrl), summary] as const).filter((entry): entry is readonly [string, DoormatSummary] => !!entry[0]),
       );
 
       for (const summary of analysis.summaries) {
