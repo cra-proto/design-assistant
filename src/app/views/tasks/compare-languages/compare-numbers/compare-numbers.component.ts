@@ -7,7 +7,7 @@ import { MessageModule } from 'primeng/message';
 import { TableModule } from 'primeng/table';
 import { ToggleButtonModule } from 'primeng/togglebutton';
 
-import { NumberRow } from './compare-numbers';
+import { NumberRow } from './compare-numbers.service';
 
 @Component({
   selector: 'aida-compare-numbers',

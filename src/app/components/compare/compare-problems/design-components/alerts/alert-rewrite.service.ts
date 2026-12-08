@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/prefer-nullish-coalescing */
 import { Injectable } from '@angular/core';
 
-import { ChatMessage, PagePromptKey } from '../../../../../common/prompts/prompt.model';
+import { getCanadaCaStylePromptRules, getLinkWritingPromptRules } from '../../../../../common/prompts/prompt.util';
 
-import { AlertRewriteExamples, type AlertRewriteExample } from '../../../../../common/prompts/alert-rewrite.examples';
+import { AlertRewriteExample, ChatMessage, PagePromptKey } from '../../../../../common/prompts/prompt.model';
+
+import { AlertRewriteExamples } from '../../../../../common/prompts/alert-rewrite.examples';
 import { PagePrompts } from '../../../../../common/prompts/page.prompts';
 import { OutputFragment, RoleFragment } from '../../../../../common/prompts/shared.prompts';
-import { getCanadaCaStylePromptRules, getLinkWritingPromptRules } from '../../../../../common/prompts/skills.prompts';
 import { countStructurallyStandaloneLinks } from './alert-link-structure.utils';
 
 export interface AlertRewriteIssueInput {
@@ -30,8 +31,6 @@ export interface AlertRewritePlan {
   criteriaMatched: string[];
   directives: AlertRewriteDirective[];
 }
-
-export type { AlertRewriteExample, AlertRewriteExampleLink } from '../../../../../common/prompts/alert-rewrite.examples';
 
 export interface AlertRewriteLinkManifestItem {
   index: number;
@@ -194,7 +193,7 @@ export class AlertRewriteService {
       getCanadaCaStylePromptRules(),
     ]);
     const promptConfig = PagePrompts[PagePromptKey.AlertRewrite];
-    const rules = promptConfig.pipeline;
+    const rules = promptConfig.pipeline!;
     this.debugLog('Alert rewrite link rules', {
       originalHasLink,
       hasTooManyLinksIssue,

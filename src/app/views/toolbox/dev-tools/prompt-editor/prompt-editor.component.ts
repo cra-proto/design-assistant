@@ -33,19 +33,31 @@ import { CompareService } from '../../../tasks/compare-versions/compare-versions
 
 import { stringToDoc } from '../../../../utilities/html/extract-content.util';
 
-import { OutputKey, PagePromptKey, ProblemPromptKey, PromptConfig, RoleKey, RubricKey, SkillPromptKey, ToolsPromptKey } from '../../../../common/prompts/prompt.model';
+import {
+  AlertRewriteExample,
+  OutputKey,
+  PagePromptKey,
+  ProblemPromptKey,
+  PromptConfig,
+  RoleKey,
+  RubricKey,
+  SkillPromptConfig,
+  SkillPromptKey,
+  SkillPromptRule,
+  ToolsPromptKey,
+} from '../../../../common/prompts/prompt.model';
 
-import { AlertRewriteExamples, type AlertRewriteExample } from '../../../../common/prompts/alert-rewrite.examples';
+import { AlertRewriteExamples } from '../../../../common/prompts/alert-rewrite.examples';
 import { PagePrompts } from '../../../../common/prompts/page.prompts';
 import { ProblemPrompts } from '../../../../common/prompts/problems.prompts';
 import { OutputFragment, RoleFragment, RubricFragment } from '../../../../common/prompts/shared.prompts';
-import { SkillPromptConfig, SkillPromptRule, SkillPrompts } from '../../../../common/prompts/skills.prompts';
+import { SkillPrompts } from '../../../../common/prompts/skills.prompts';
 import { ToolsPrompts } from '../../../../common/prompts/tools.prompts';
 
 interface PromptEntry {
   enumKey: string;
   translationKey: string;
-  promptText: string | string[] | PromptConfig;
+  promptText: string | string[] | PromptConfig | SkillPromptConfig;
 }
 
 interface SkillEntry {
@@ -197,15 +209,15 @@ interface PromptPipelineOption {
 })
 export class PromptEditorComponent {
   private readonly translate = inject(TranslateService);
+  private readonly settingsService = inject(UserSettingsService);
+  protected readonly styleCardService = inject(StyleCardService);
+  protected readonly signInService = inject(SignInService);
   private readonly exportGitHubService = inject(ExportGitHubService);
   private readonly fetchService = inject(FetchService);
-  private readonly settingsService = inject(UserSettingsService);
   private readonly openRouterService = inject(OpenRouterService);
+  private readonly compareService = inject(CompareService);
   private readonly aiPromptService = inject(AiPromptService);
   private readonly alertContextService = inject(AlertContextService);
-  private readonly compareService = inject(CompareService);
-  protected readonly signInService = inject(SignInService);
-  protected readonly styleCardService = inject(StyleCardService);
 
   constructor() {
     effect(() => {
@@ -214,7 +226,7 @@ export class PromptEditorComponent {
     });
     effect(() => {
       const tab = this.selectedTab(); //watching for changes to selected tab
-      if (this.tabs.some((candidate) => candidate.value === tab)) {
+      if (tab < 10) {
         this.selectedPromptTab.set(tab);
       }
       this.updateDiff();
@@ -222,12 +234,17 @@ export class PromptEditorComponent {
   }
 
   // Type guard
-  protected isPromptConfig(entry: PreviewEntry): entry is PromptEntry & { promptText: PromptConfig } {
+  protected isPromptConfig(entry: PromptEntry): entry is PromptEntry & { promptText: PromptConfig } {
     return typeof entry.promptText === 'object' && entry.promptText !== null && 'role' in entry.promptText && 'task' in entry.promptText;
   }
 
   protected isPromptString(entry: PromptEntry): entry is PromptEntry & { promptText: string } {
     return typeof entry.promptText === 'string';
+  }
+
+  protected isPromptSkill(entry: PromptEntry | null | undefined): entry is PromptEntry & { promptText: SkillPromptConfig } {
+    if (!entry) return false;
+    return typeof entry.promptText === 'object' && entry.promptText !== null && 'groups' in entry.promptText && typeof entry.promptText.groups === 'object' && entry.promptText.groups !== null;
   }
 
   protected isAlertRewritePipeline(entry: PreviewEntry): boolean {
@@ -246,12 +263,8 @@ export class PromptEditorComponent {
     return tab.skills !== undefined;
   }
 
-  protected isExamplesTab(tab: TabConfig): tab is TabConfig & { exampleSets: ExampleSetEntry[] } {
+  protected isExamplesTab(tab: TabConfig): boolean {
     return tab.exampleSets !== undefined;
-  }
-
-  protected isSkillEntry(entry: PreviewEntry): entry is SkillEntry {
-    return typeof entry.promptText === 'object' && entry.promptText !== null && 'groups' in entry.promptText;
   }
 
   protected readonly OutputKey = OutputKey;
@@ -310,13 +323,8 @@ export class PromptEditorComponent {
     label: key,
   }));
 
-  protected readonly skillSeverityOptions = [
-    { value: 'must', label: marker('dev.prompts.skills.severity.must') },
-    { value: 'should', label: marker('dev.prompts.skills.severity.should') },
-  ];
-
   // Prompts
-  inventoryPrompts: PromptEntry[] = Object.keys(ToolsPromptKey).map((enumKey) => ({
+  toolsPrompts: PromptEntry[] = Object.keys(ToolsPromptKey).map((enumKey) => ({
     enumKey,
     translationKey: ToolsPromptKey[enumKey as keyof typeof ToolsPromptKey],
     promptText: ToolsPrompts[ToolsPromptKey[enumKey as keyof typeof ToolsPromptKey]],
@@ -328,21 +336,26 @@ export class PromptEditorComponent {
     promptText: PagePrompts[PagePromptKey[enumKey as keyof typeof PagePromptKey]],
   }));
 
-  private get alertRewritePipeline() {
-    return PagePrompts[PagePromptKey.AlertRewrite].pipeline;
-  }
-
   problemPrompts: PromptEntry[] = Object.keys(ProblemPromptKey).map((enumKey) => ({
     enumKey,
     translationKey: ProblemPromptKey[enumKey as keyof typeof ProblemPromptKey],
     promptText: ProblemPrompts[ProblemPromptKey[enumKey as keyof typeof ProblemPromptKey]],
   }));
 
-  skillPrompts: SkillEntry[] = Object.keys(SkillPromptKey).map((enumKey) => ({
+  skillsPrompts: PromptEntry[] = Object.keys(SkillPromptKey).map((enumKey) => ({
     enumKey,
     translationKey: SkillPromptKey[enumKey as keyof typeof SkillPromptKey],
     promptText: SkillPrompts[SkillPromptKey[enumKey as keyof typeof SkillPromptKey]],
   }));
+
+  private get alertRewritePipeline() {
+    return PagePrompts[PagePromptKey.AlertRewrite].pipeline;
+  }
+
+  protected readonly skillSeverityOptions = [
+    { value: 'must', label: marker('dev.prompts.skills.severity.must') },
+    { value: 'should', label: marker('dev.prompts.skills.severity.should') },
+  ];
 
   protected readonly exampleSets: ExampleSetEntry[] = [
     {
@@ -361,8 +374,8 @@ export class PromptEditorComponent {
   private readonly exampleJsonErrors = signal<Record<string, string>>({});
   protected readonly hasInvalidExampleJson = computed(() => Object.keys(this.exampleJsonErrors()).length > 0);
   private readonly alertRewriteOutputSchemaDrafts = signal<Record<string, string>>({
-    outputSchemaWithExamples: this.formatPromptSchema(this.alertRewritePipeline.outputSchemas.withExamples),
-    outputSchemaWithoutExamples: this.formatPromptSchema(this.alertRewritePipeline.outputSchemas.withoutExamples),
+    outputSchemaWithExamples: this.formatPromptSchema(this.alertRewritePipeline!.outputSchemas.withExamples),
+    outputSchemaWithoutExamples: this.formatPromptSchema(this.alertRewritePipeline!.outputSchemas.withoutExamples),
   });
   private readonly alertRewriteOutputSchemaErrors = signal<Record<string, string>>({});
   protected readonly hasInvalidAlertRewriteOutputSchema = computed(() => Object.keys(this.alertRewriteOutputSchemaErrors()).length > 0);
@@ -375,7 +388,7 @@ export class PromptEditorComponent {
   }
   protected readonly alertRewriteExamples = AlertRewriteExamples;
 
-  selectedPrompts = new Set<string>([this.inventoryPrompts[0]?.enumKey, this.pagePrompts[0]?.enumKey, this.problemPrompts[0]?.enumKey, this.skillPrompts[0]?.enumKey].filter(Boolean));
+  selectedPrompts = new Set<string>([this.toolsPrompts[0]?.enumKey, this.pagePrompts[0]?.enumKey, this.problemPrompts[0]?.enumKey, this.skillsPrompts[0]?.enumKey].filter(Boolean));
 
   togglePrompt(enumKey: string) {
     if (this.selectedPrompts.has(enumKey)) {
@@ -390,22 +403,30 @@ export class PromptEditorComponent {
   }
 
   // Tabs
-  protected readonly selectedTab = signal<number>(1);
-  protected readonly selectedPromptTab = signal<number>(1);
+  protected readonly selectedTab = signal<number>(2);
+  protected readonly selectedPromptTab = signal<number>(2);
   tabs: TabConfig[] = [
     { title: marker('aiPrompt.shared._title'), description: marker('aiPrompt.shared._description'), value: 0, fragments: this.fragments, tool: 'Shared', original: this.rebuildSharedFile() },
     {
+      title: marker('aiPrompt.skills._title'),
+      description: marker('aiPrompt.skills._description'),
+      value: 1,
+      prompts: this.skillsPrompts,
+      tool: 'Skills',
+      original: this.rebuildPromptFile('Skills', this.skillsPrompts),
+    },
+    {
       title: marker('aiPrompt.tools._title'),
       description: marker('aiPrompt.tools._description'),
-      value: 1,
-      prompts: this.inventoryPrompts,
+      value: 2,
+      prompts: this.toolsPrompts,
       tool: 'Tools',
-      original: this.rebuildPromptFile('Tools', this.inventoryPrompts),
+      original: this.rebuildPromptFile('Tools', this.toolsPrompts),
     },
     {
       title: marker('aiPrompt.page._title'),
       description: marker('aiPrompt.page._description'),
-      value: 2,
+      value: 3,
       prompts: this.pagePrompts,
       tool: 'Page',
       original: this.rebuildPromptFile('Page', this.pagePrompts),
@@ -413,19 +434,12 @@ export class PromptEditorComponent {
     {
       title: marker('aiPrompt.problems._title'),
       description: marker('aiPrompt.problems._description'),
-      value: 3,
+      value: 4,
       prompts: this.problemPrompts,
       tool: 'Problem',
       original: this.rebuildPromptFile('Problem', this.problemPrompts),
     },
-    {
-      title: marker('aiPrompt.skills._title'),
-      description: marker('aiPrompt.skills._description'),
-      value: 4,
-      skills: this.skillPrompts,
-      tool: 'Skills',
-      original: this.rebuildSkillsFile(),
-    },
+
     {
       title: marker('aiPrompt.examples._title'),
       description: marker('aiPrompt.examples._description'),
@@ -450,12 +464,8 @@ export class PromptEditorComponent {
         },
       ],
     },
-    {
-      label: 'aiPrompt.page.doormats',
-      items: this.problemPrompts.filter((prompt) => prompt.enumKey === 'DoormatIssues'),
-    },
-    { label: 'aiPrompt.tools._title', items: this.inventoryPrompts },
-    { label: 'aiPrompt.skills._title', items: this.skillPrompts },
+    { label: 'aiPrompt.tools._title', items: this.toolsPrompts },
+    { label: 'aiPrompt.skills._title', items: this.skillsPrompts },
     { label: 'aiPrompt.page._title', items: this.pagePrompts.filter((prompt) => prompt.enumKey !== 'AlertRewrite') },
   ];
   protected readonly selectedPrompt = signal<PreviewEntry | undefined>(this.pagePrompts.find((prompt) => prompt.enumKey === 'AlertRewrite'));
@@ -474,21 +484,21 @@ export class PromptEditorComponent {
   }
   protected readonly selectedPromptIsSkill = computed(() => {
     const selected = this.selectedPrompt();
-    return !!selected && this.isSkillEntry(selected);
+    return !!selected && this.isPromptSkill(selected);
   });
   protected aiPrompt(): string {
     const selected = this.selectedPrompt();
-    if (!selected || this.isSkillEntry(selected) || !this.isPromptConfig(selected)) return '';
+    if (!selected || this.isPromptSkill(selected) || !this.isPromptConfig(selected)) return '';
     return this.aiPromptService.composePrompt(selected.promptText);
   }
 
-  protected getSkillGroups(skill: SkillEntry): SkillGroupEntry[] {
-    return Object.entries(skill.promptText.groups).map(([key, rules]) => ({ key, rules }));
+  protected getSkillGroups(skill: PromptEntry): SkillGroupEntry[] {
+    return this.isPromptSkill(skill) ? Object.entries(skill.promptText.groups).map(([key, rules]) => ({ key, rules })) : [];
   }
 
   protected getSelectedSkillGroups(): SkillGroupEntry[] {
     const selected = this.selectedPrompt();
-    return selected && this.isSkillEntry(selected) ? this.getSkillGroups(selected) : [];
+    return selected && this.isPromptSkill(selected) ? this.getSkillGroups(selected) : [];
   }
 
   protected getSkillGroupLabel(groupKey: string): string {
@@ -497,7 +507,7 @@ export class PromptEditorComponent {
 
   private buildAlertRewritePipelineGroups(): PromptPipelineGroup[] {
     const promptConfig = PagePrompts[PagePromptKey.AlertRewrite];
-    const rules = promptConfig.pipeline;
+    const rules = promptConfig.pipeline!;
     return [
       {
         key: 'alertRewrite',
@@ -620,7 +630,7 @@ export class PromptEditorComponent {
           {
             key: 'linkRulesCommon',
             label: 'dev.prompts.alertRewrite.linkRulesCommon',
-            bulletItems: SkillPrompts[SkillPromptKey.LinkWriting].groups.common.map((rule) => rule.text),
+            bulletItems: SkillPrompts[SkillPromptKey.LinkWriting].groups.common?.map((rule) => rule.text),
             collapsed: false,
           },
           {
@@ -630,13 +640,13 @@ export class PromptEditorComponent {
               {
                 key: 'linkRulesDefault',
                 label: 'dev.prompts.alertRewrite.linkRulesDefault',
-                bulletItems: SkillPrompts[SkillPromptKey.LinkWriting].groups.preserveLinks.map((rule) => rule.text),
+                bulletItems: SkillPrompts[SkillPromptKey.LinkWriting].groups.preserveLinks?.map((rule) => rule.text),
                 collapsed: false,
               },
               {
                 key: 'linkRulesTooMany',
                 label: 'dev.prompts.alertRewrite.linkRulesTooMany',
-                bulletItems: SkillPrompts[SkillPromptKey.LinkWriting].groups.tooManyLinks.map((rule) => rule.text),
+                bulletItems: SkillPrompts[SkillPromptKey.LinkWriting].groups.tooManyLinks?.map((rule) => rule.text),
                 collapsed: false,
               },
             ],
@@ -659,27 +669,27 @@ export class PromptEditorComponent {
   }
 
   protected updateAlertRewriteBaseRule(index: number, value: string): void {
-    this.alertRewritePipeline.styleRulesBase[index] = value;
+    this.alertRewritePipeline!.styleRulesBase[index] = value;
     void this.updateDiff();
   }
 
   protected updateAlertRewriteSystemInstruction(optionKey: string, index: number, value: string): void {
-    const instructions = optionKey === 'systemWithExamples' ? this.alertRewritePipeline.systemPromptWithExamplesLines : this.alertRewritePipeline.systemPromptWithoutExamplesLines;
+    const instructions = optionKey === 'systemWithExamples' ? this.alertRewritePipeline!.systemPromptWithExamplesLines : this.alertRewritePipeline!.systemPromptWithoutExamplesLines;
     instructions[index] = value;
     void this.updateDiff();
   }
 
   protected updateAlertRewriteConditionalInstruction(sectionKey: string, value: string): void {
     if (sectionKey === 'preserveFinalStandaloneLink') {
-      this.alertRewritePipeline.conditionalInstructions.preserveFinalStandaloneLink = value;
+      this.alertRewritePipeline!.conditionalInstructions.preserveFinalStandaloneLink = value;
     } else {
-      this.alertRewritePipeline.conditionalInstructions.enforceLinkManifest = value;
+      this.alertRewritePipeline!.conditionalInstructions.enforceLinkManifest = value;
     }
     void this.updateDiff();
   }
 
   protected updateAlertRewriteRetryInstruction(key: string, value: string, index?: number): void {
-    const retryInstructions = this.alertRewritePipeline.retryInstructions;
+    const retryInstructions = this.alertRewritePipeline!.retryInstructions;
     if (key === 'fullSentenceLinksNeedLeadIn' && index !== undefined) {
       retryInstructions.fullSentenceLinksNeedLeadIn = retryInstructions.fullSentenceLinksNeedLeadIn.map((instruction, instructionIndex) => (instructionIndex === index ? value : instruction));
     } else if (key === 'invalidWrapperHtml') {
@@ -723,9 +733,9 @@ export class PromptEditorComponent {
 
     const schema = JSON.stringify(parsed);
     if (optionKey === 'outputSchemaWithExamples') {
-      this.alertRewritePipeline.outputSchemas.withExamples = schema;
+      this.alertRewritePipeline!.outputSchemas.withExamples = schema;
     } else {
-      this.alertRewritePipeline.outputSchemas.withoutExamples = schema;
+      this.alertRewritePipeline!.outputSchemas.withoutExamples = schema;
     }
     this.alertRewriteOutputSchemaErrors.update((errors) => {
       const updated = { ...errors };
@@ -817,11 +827,14 @@ export class PromptEditorComponent {
   }
 
   private formatCanadaCaStyleRulesJson(): string {
-    const rules = SkillPrompts[SkillPromptKey.CanadaCaStyle].groups.common
-      .map((rule) => `{\n      "id": ${JSON.stringify(rule.id)}, "severity": ${JSON.stringify(rule.severity)},\n      "text": ${JSON.stringify(rule.text)} }`)
-      .join(',\n    ');
-
-    return `{ "rules": [ ${rules} ]}`;
+    const rules = SkillPrompts[SkillPromptKey.CanadaCaStyle].groups['common'] ?? [];
+    return JSON.stringify(
+      {
+        rules: rules.map(({ id, severity, text }) => ({ id, severity, text })),
+      },
+      null,
+      2,
+    );
   }
 
   markForTranslation() {
@@ -957,7 +970,9 @@ export class PromptEditorComponent {
     const updatedPrompts = prompts
       .map((prompt) => {
         let value: string;
-        if (this.isPromptConfig(prompt)) {
+        if (this.isPromptSkill(prompt)) {
+          value = this.rebuildSkillsFile();
+        } else if (this.isPromptConfig(prompt)) {
           value = this.serializePromptConfig(prompt.promptText, prompt.enumKey);
         } else if (this.isPromptString(prompt)) {
           value = this.toSourceStringLiteral(prompt.promptText);
@@ -977,7 +992,7 @@ export class PromptEditorComponent {
 
   protected getSelectedPromptConfig(): PromptConfig | null {
     const selected = this.selectedPrompt();
-    return selected && !this.isSkillEntry(selected) && this.isPromptConfig(selected) ? selected.promptText : null;
+    return selected && !this.isPromptSkill(selected) && this.isPromptConfig(selected) ? selected.promptText : null;
   }
 
   private serializePromptConfig(config: PromptConfig, enumKey: string): string {
@@ -1031,8 +1046,11 @@ export class PromptEditorComponent {
   }
 
   rebuildSkillsFile(): string {
-    const skillEntries = this.skillPrompts
+    const skillEntries = this.skillsPrompts
       .map((skill) => {
+        if (!this.isPromptSkill(skill)) {
+          return;
+        }
         const groupEntries = this.getSkillGroups(skill)
           .map((group) => {
             const ruleEntries = group.rules
@@ -1088,7 +1106,7 @@ export function getLinkWritingPromptRules(options: LinkWritingPromptOptions): st
   }
 
   private serializeAlertRewritePipeline(): string {
-    const rules = this.alertRewritePipeline;
+    const rules = this.alertRewritePipeline!;
     const arrayLines = (values: readonly string[], indentation = '        '): string => values.map((value) => `${indentation}${this.toExampleStringLiteral(value)},`).join('\n');
     const inlineArray = (values: readonly string[]): string => `[${values.map((value) => this.toExampleStringLiteral(value)).join(', ')}]`;
 
@@ -1135,24 +1153,7 @@ ${arrayLines(rules.retryInstructions.fullSentenceLinksNeedLeadIn, '          ')}
 
   rebuildAlertRewriteExamplesFile(examples: AlertRewriteExample[]): string {
     const serializedExamples = examples.map((example) => this.serializeAlertRewriteExample(example)).join('\n');
-    return `export interface AlertRewriteExample {
-  id: string;
-  tags: string[];
-  purposeTags?: string[];
-  criteria: string[];
-  egText: string;
-  egHeading?: string;
-  egHtml?: string;
-  egLinks?: AlertRewriteExampleLink[];
-  notes?: string;
-}
-
-export interface AlertRewriteExampleLink {
-  id: string;
-  text: string;
-  href?: string;
-}
-
+    return `
 export const AlertRewriteExamples: AlertRewriteExample[] = [
 ${serializedExamples}
 ];

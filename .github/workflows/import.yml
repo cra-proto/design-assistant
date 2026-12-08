@@ -48,6 +48,8 @@ jobs:
           terraform import $VF aws_dynamodb_table.projects design-assistant-projects || echo "skip: projects table"
           terraform import $VF aws_dynamodb_table.usage design-assistant-usage || echo "skip: usage table"
           terraform import $VF aws_dynamodb_table.prompts design-assistant-prompts || echo "skip: prompts table"
+          terraform import $VF aws_dynamodb_table.pages design-assistant-pages || echo "skip: pages table"
+          terraform import $VF aws_dynamodb_table.links design-assistant-links || echo "skip: links table"
           terraform import $VF aws_s3_bucket.project_content design-assistant-project-content || echo "skip: s3 bucket"
           terraform import $VF aws_s3_bucket_public_access_block.project_content design-assistant-project-content || echo "skip: s3 public access block"
           terraform import $VF aws_s3_bucket_server_side_encryption_configuration.project_content design-assistant-project-content || echo "skip: s3 encryption"
@@ -56,6 +58,10 @@ jobs:
           terraform import $VF aws_iam_role_policy.lambda_dynamodb_policy design-assistant-lambda-role:design-assistant-lambda-dynamodb-policy || echo "skip: dynamodb policy"
           terraform import $VF aws_iam_role_policy.lambda_s3_policy design-assistant-lambda-role:design-assistant-lambda-s3-policy || echo "skip: s3 policy"
           terraform import $VF aws_iam_role_policy_attachment.lambda_basic_execution design-assistant-lambda-role/arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole || echo "skip: basic execution attachment"
+          terraform import $VF aws_iam_role_policy.lambda_links_policy design-assistant-lambda-role:design-assistant-lambda-links-policy || echo "skip: links policy"
+          terraform import $VF aws_iam_role.links_api_role design-assistant-links-api-role || echo "skip: links api iam role"
+          terraform import $VF aws_iam_role_policy.links_api_policy design-assistant-links-api-role:design-assistant-links-api-policy || echo "skip: links api policy"
+          terraform import $VF aws_iam_role_policy_attachment.links_api_basic_execution design-assistant-links-api-role/arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole || echo "skip: links api basic execution attachment"
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -108,6 +114,17 @@ jobs:
 
       - name: Build Lambda Usage function
         working-directory: backend/functions/usage
+        run: |
+          npm ci
+          npm run build
+          cp package*.json dist/
+          cd dist
+          npm ci --production
+          zip -r -q lambda.zip .
+          mv lambda.zip ..
+
+      - name: Build Lambda Links function
+        working-directory: backend/functions/links
         run: |
           npm ci
           npm run build

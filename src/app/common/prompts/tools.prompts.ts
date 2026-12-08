@@ -12,7 +12,7 @@ export const ToolsPrompts: Record<ToolsPromptKey, PromptConfig> = {
 "keywords": ["string", "string", "string", "string", "string", "string", "string", "string", "string", "string"]
 },
 "fr": {
-"description": "string (120-200 chars)",
+"description": "string (120-160 chars)",
 "keywords": ["string", "string", "string", "string", "string", "string", "string", "string", "string", "string"]
 }
 }`,

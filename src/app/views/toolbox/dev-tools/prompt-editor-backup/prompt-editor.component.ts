@@ -27,17 +27,18 @@ import { SignInService } from '../../../../services/github/sign-in.service';
 import { StyleCardService } from '../../../../services/style-card.service';
 import { UserSettingsService } from '../../../../services/user-settings.service';
 
-import { OutputKey, PagePromptKey, ProblemPromptKey, PromptConfig, RoleKey, RubricKey, ToolsPromptKey } from '../../../../common/prompts/backup-prompts/prompt.model';
+import { OutputKey, PagePromptKey, ProblemPromptKey, PromptConfig, RoleKey, RubricKey, SkillPromptConfig, SkillPromptKey, ToolsPromptKey } from '../../../../common/prompts/prompt.model';
 
-import { PagePrompts } from '../../../../common/prompts/backup-prompts/page.prompts';
-import { ProblemPrompts } from '../../../../common/prompts/backup-prompts/problems.prompts';
-import { OutputFragment, RoleFragment, RubricFragment } from '../../../../common/prompts/backup-prompts/shared.prompts';
-import { ToolsPrompts } from '../../../../common/prompts/backup-prompts/tools.prompts';
+import { PagePrompts } from '../../../../common/prompts/page.prompts';
+import { ProblemPrompts } from '../../../../common/prompts/problems.prompts';
+import { OutputFragment, RoleFragment, RubricFragment } from '../../../../common/prompts/shared.prompts';
+import { SkillPrompts } from '../../../../common/prompts/skills.prompts';
+import { ToolsPrompts } from '../../../../common/prompts/tools.prompts';
 
 interface PromptEntry {
   enumKey: string;
   translationKey: string;
-  promptText: string | string[] | PromptConfig;
+  promptText: string | string[] | PromptConfig | SkillPromptConfig;
 }
 
 interface TabConfig {
@@ -102,7 +103,7 @@ export class PromptEditorBackupComponent {
     });
     effect(() => {
       const tab = this.selectedTab(); //watching for changes to selected tab
-      if (tab < 5) {
+      if (tab < 10) {
         this.selectedPromptTab.set(tab);
       }
       this.updateDiff();
@@ -112,6 +113,10 @@ export class PromptEditorBackupComponent {
   // Type guard
   protected isPromptConfig(entry: PromptEntry): entry is PromptEntry & { promptText: PromptConfig } {
     return typeof entry.promptText === 'object' && entry.promptText !== null;
+  }
+
+  protected isPromptSkill(entry: PromptEntry): entry is PromptEntry & { promptText: PromptConfig } {
+    return typeof entry.promptText === 'object' && entry.promptText !== null && 'groups' in entry.promptText && typeof entry.promptText.groups === 'object' && entry.promptText.groups !== null;
   }
 
   protected isPromptString(entry: PromptEntry): entry is PromptEntry & { promptText: string } {
@@ -179,7 +184,7 @@ export class PromptEditorBackupComponent {
   }));
 
   // Prompts
-  inventoryPrompts: PromptEntry[] = Object.keys(ToolsPromptKey).map((enumKey) => ({
+  toolPrompts: PromptEntry[] = Object.keys(ToolsPromptKey).map((enumKey) => ({
     enumKey,
     translationKey: ToolsPromptKey[enumKey as keyof typeof ToolsPromptKey],
     promptText: ToolsPrompts[ToolsPromptKey[enumKey as keyof typeof ToolsPromptKey]],
@@ -197,7 +202,13 @@ export class PromptEditorBackupComponent {
     promptText: ProblemPrompts[ProblemPromptKey[enumKey as keyof typeof ProblemPromptKey]],
   }));
 
-  selectedPrompts = new Set<string>([this.inventoryPrompts[0]?.enumKey, this.pagePrompts[0]?.enumKey, this.problemPrompts[0]?.enumKey].filter(Boolean));
+  skillPrompts: PromptEntry[] = Object.keys(SkillPromptKey).map((enumKey) => ({
+    enumKey,
+    translationKey: SkillPromptKey[enumKey as keyof typeof SkillPromptKey],
+    promptText: SkillPrompts[SkillPromptKey[enumKey as keyof typeof SkillPromptKey]],
+  }));
+
+  selectedPrompts = new Set<string>([this.skillPrompts[0]?.enumKey, this.toolPrompts[0]?.enumKey, this.pagePrompts[0]?.enumKey, this.problemPrompts[0]?.enumKey].filter(Boolean));
 
   togglePrompt(enumKey: string) {
     if (this.selectedPrompts.has(enumKey)) {
@@ -212,22 +223,30 @@ export class PromptEditorBackupComponent {
   }
 
   // Tabs
-  protected readonly selectedTab = signal<number>(1);
-  protected readonly selectedPromptTab = signal<number>(1);
+  protected readonly selectedTab = signal<number>(2);
+  protected readonly selectedPromptTab = signal<number>(2);
   tabs: TabConfig[] = [
     { title: marker('aiPrompt.shared._title'), description: marker('aiPrompt.shared._description'), value: 0, fragments: this.fragments, tool: 'Shared', original: this.rebuildSharedFile() },
     {
+      title: marker('aiPrompt.skills._title'),
+      description: marker('aiPrompt.skills._description'),
+      value: 1,
+      prompts: this.skillPrompts,
+      tool: 'Skills',
+      original: this.rebuildPromptFile('Skills', this.skillPrompts),
+    },
+    {
       title: marker('aiPrompt.tools._title'),
       description: marker('aiPrompt.tools._description'),
-      value: 1,
-      prompts: this.inventoryPrompts,
+      value: 2,
+      prompts: this.toolPrompts,
       tool: 'Tools',
-      original: this.rebuildPromptFile('Tools', this.inventoryPrompts),
+      original: this.rebuildPromptFile('Tools', this.toolPrompts),
     },
     {
       title: marker('aiPrompt.page._title'),
       description: marker('aiPrompt.page._description'),
-      value: 2,
+      value: 3,
       prompts: this.pagePrompts,
       tool: 'Page',
       original: this.rebuildPromptFile('Page', this.pagePrompts),
@@ -235,7 +254,7 @@ export class PromptEditorBackupComponent {
     {
       title: marker('aiPrompt.problems._title'),
       description: marker('aiPrompt.problems._description'),
-      value: 3,
+      value: 4,
       prompts: this.problemPrompts,
       tool: 'Problem',
       original: this.rebuildPromptFile('Problem', this.problemPrompts),
@@ -244,7 +263,7 @@ export class PromptEditorBackupComponent {
 
   // Dropdown
   protected readonly promptGroups = [
-    { label: 'aiPrompt.tools._title', items: this.inventoryPrompts },
+    { label: 'aiPrompt.tools._title', items: this.toolPrompts },
     { label: 'aiPrompt.page._title', items: this.pagePrompts },
     { label: 'aiPrompt.problems._title', items: this.problemPrompts },
   ];
@@ -274,19 +293,7 @@ export class PromptEditorBackupComponent {
 
   // Rebuild prompt file
   rebuildPromptFile(tool: string, prompts: PromptEntry[]) {
-    const updatedPrompts = prompts
-      .map((prompt) => {
-        let value: string;
-        if (this.isPromptConfig(prompt)) {
-          value = this.serializePromptConfig(prompt.promptText);
-        } else if (this.isPromptString(prompt)) {
-          value = this.toTemplateLiteral(prompt.promptText);
-        } else {
-          throw new Error(`Unsupported prompt value for ${prompt.enumKey}`);
-        }
-        return `\t[${tool}PromptKey.${prompt.enumKey}]: ${value},`;
-      })
-      .join('\n');
+    const updatedPrompts = prompts.map((prompt) => `  [${tool}PromptKey.${prompt.enumKey}]: ${this.toSource(prompt.promptText)},`).join('\n');
 
     const imports = ['OutputKey', `${tool}PromptKey`, 'PromptConfig', 'RoleKey', 'RubricKey'].sort();
 
@@ -298,37 +305,16 @@ export class PromptEditorBackupComponent {
     return selected && this.isPromptConfig(selected) ? selected.promptText : null;
   }
 
-  private serializePromptConfig(config: PromptConfig): string {
-    const lines = [
-      '{',
-      `\t\trole: RoleKey.${this.getEnumKey(RoleKey, config.role)},`,
-      `\t\ttask: ${this.toTemplateLiteral(config.task)},`,
-      `\t\trubric: [${config.rubric.map((rubric) => `RubricKey.${this.getEnumKey(RubricKey, rubric)}`).join(', ')}],`,
-      `\t\toutput: OutputKey.${this.getEnumKey(OutputKey, config.output)},`,
-    ];
-
-    if (config.jsonSchema !== undefined) lines.push(`\t\tjsonSchema: ${this.toTemplateLiteral(config.jsonSchema)},`);
-    if (config.examples !== undefined) lines.push(`\t\texamples: ${this.toTemplateLiteral(config.examples)},`);
-    if (config.available !== undefined) lines.push(`\t\tavailable: ${config.available},`);
-    lines.push('  }');
-    return lines.join('\n');
-  }
-
-  private getEnumKey<T extends Record<string, string>>(enumObject: T, value: T[keyof T]): string {
-    const key = Object.entries(enumObject).find(([, enumValue]) => enumValue === value)?.[0];
-    if (!key) throw new Error(`Unknown prompt enum value: ${value}`);
-    return key;
-  }
-
-  private toTemplateLiteral(value: string): string {
-    return `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')}\``;
-  }
-
-  // Rebuild prompt file (older version)
-  rebuildPromptFileOld(tool: string, prompts: PromptEntry[]) {
-    const updatedPrompts = prompts.map((p) => ` [${tool}PromptKey.${p.enumKey}]: \`${p.promptText}\`,`).join('\n');
-
-    return `import { ${tool}PromptKey } from './prompt.model'\nexport const ${tool}Prompts: Record<${tool}PromptKey, string> = {\n${updatedPrompts}\n};`;
+  /** JSON is valid TypeScript, except that enum values must be written as enum references */
+  private toSource(value: unknown): string {
+    let source = JSON.stringify(value, null, 2);
+    const enums = { RoleKey, OutputKey, RubricKey };
+    for (const [enumName, enumObject] of Object.entries(enums)) {
+      for (const [key, enumValue] of Object.entries(enumObject)) {
+        source = source.replaceAll(`"${enumValue}"`, `${enumName}.${key}`);
+      }
+    }
+    return source;
   }
 
   rebuildSharedFile(): string {
@@ -362,7 +348,8 @@ ${rubricEntries}
       const originalContent = tab.original;
       return updatedContent !== originalContent;
     }
-    if (!tab?.prompts) return false;
+    if (tabNumber === 1 || !tab?.prompts) return false;
+    console.log(tab.original);
     const updatedContent = this.rebuildPromptFile(tab.tool, tab.prompts);
     const originalContent = tab.original;
     return updatedContent !== originalContent;

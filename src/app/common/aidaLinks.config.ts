@@ -32,7 +32,6 @@ export enum AidaLinks {
   DevPatterns = '/dev/design-patterns',
   DevPrompts = '/dev/prompt-editor',
   DevPromptsBackup = '/dev/prompt-backup-editor',
-  DevSkills = '/dev/skill-editor',
   //Utility
   Help = '/help',
   About = '/about-us',

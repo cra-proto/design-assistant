@@ -1,6 +1,6 @@
-import { OutputKey, PagePromptConfigs, PagePromptKey, RoleKey, RubricKey } from './prompt.model';
+import { OutputKey, PagePromptKey, PromptConfig, RoleKey, RubricKey } from './prompt.model';
 
-export const PagePrompts: PagePromptConfigs = {
+export const PagePrompts: Record<PagePromptKey, PromptConfig> = {
   [PagePromptKey.AlertRewrite]: {
     role: RoleKey.AlertRewrite,
     // Placeholder for the future PromptConfig migration. The working alert rewrite
@@ -74,7 +74,7 @@ export const PagePrompts: PagePromptConfigs = {
           'For French content, choose a concise lead-in that fits the purpose; valid options include "En savoir plus :" and "Consultez :".',
           'Treat them as meaning-based options, not fixed translations.',
           'Do not use "Apprenez-en plus" or "Apprenez-en davantage" as lead-ins.',
-          'Avoid wordy constructions such as "Pour plus dâ€™informations, consultez la page".',
+          'Avoid wordy constructions such as "Pour plus d\'informations, consultez la page".',
           'Do not add a lead-in before standalone action links such as "View CRA processing times", "Check CRA processing times", "Get an access code", "Sign up for direct deposit", "Create an account", "Cancel a payment", "Send documents", "Confirm your information", "Review the proposed rates", "Register a business", "Sign in or register for a CRA account", "Find out how to get an access code", or "How to get an access code".',
           'Use "Learn about" without a colon when the linked text naturally completes the phrase, especially for explainer or topic pages.',
           'Keep "Learn about" and any required article outside the anchor; keep only the destination name inside the anchor, for example "Learn about the <a>Canada Groceries and Essentials Benefit</a>".',

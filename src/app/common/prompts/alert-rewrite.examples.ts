@@ -1,20 +1,4 @@
-export interface AlertRewriteExample {
-  id: string;
-  tags: string[];
-  purposeTags?: string[];
-  criteria: string[];
-  egText: string;
-  egHeading?: string;
-  egHtml?: string;
-  egLinks?: AlertRewriteExampleLink[];
-  notes?: string;
-}
-
-export interface AlertRewriteExampleLink {
-  id: string;
-  text: string;
-  href?: string;
-}
+import { AlertRewriteExample } from './prompt.model';
 
 export const AlertRewriteExamples: AlertRewriteExample[] = [
   {

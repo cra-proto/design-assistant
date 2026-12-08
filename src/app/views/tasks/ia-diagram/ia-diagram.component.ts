@@ -30,6 +30,8 @@ import { generateUrl } from '../../../utilities/html/link.util';
 
 import { TreeNodeData } from '../../../common/data.model';
 
+import { DragPanDirective } from '../../../common/core/drag-pan.directive';
+
 @Component({
   selector: 'aida-ia-diagram',
   imports: [
@@ -43,6 +45,7 @@ import { TreeNodeData } from '../../../common/data.model';
     OrganizationChartModule,
     TooltipModule,
     AddPagesLinkComponent,
+    DragPanDirective,
     EditNodeComponent,
     IaTableComponent,
     SaveButtonComponent,
@@ -60,7 +63,7 @@ export class IaDiagramComponent {
   private readonly styleTreeNodeService = inject(StyleTreeNodeService);
   protected readonly addUrlsService = inject(AddUrlsService);
   private readonly fetchService = inject(FetchService);
-  private readonly settingsService = inject(UserSettingsService);
+  protected readonly settingsService = inject(UserSettingsService);
 
   protected readonly primaryLang = this.projectState.detectPrimaryLanguage();
 

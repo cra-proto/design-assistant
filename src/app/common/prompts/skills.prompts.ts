@@ -1,18 +1,6 @@
-import { SkillPromptKey } from './prompt.model';
+import { SkillPromptKey, SkillPromptSet } from './prompt.model';
 
-export type SkillPromptRuleSeverity = 'must' | 'should';
-
-export interface SkillPromptRule {
-  id: string;
-  severity?: SkillPromptRuleSeverity;
-  text: string;
-}
-
-export interface SkillPromptConfig {
-  groups: Readonly<Record<string, readonly SkillPromptRule[]>>;
-}
-
-export const SkillPrompts = {
+export const SkillPrompts: SkillPromptSet = {
   [SkillPromptKey.CanadaCaStyle]: {
     groups: {
       common: [
@@ -119,18 +107,4 @@ export const SkillPrompts = {
       ],
     },
   },
-} satisfies Record<SkillPromptKey, SkillPromptConfig>;
-
-export interface LinkWritingPromptOptions {
-  hasTooManyLinksIssue: boolean;
-}
-
-export function getCanadaCaStylePromptRules(): string[] {
-  return SkillPrompts[SkillPromptKey.CanadaCaStyle].groups.common.map((rule) => `[Canada.ca style ${rule.id} ${rule.severity}] ${rule.text}`);
-}
-
-export function getLinkWritingPromptRules(options: LinkWritingPromptOptions): string[] {
-  const groups = SkillPrompts[SkillPromptKey.LinkWriting].groups;
-  const conditionalRules = options.hasTooManyLinksIssue ? groups.tooManyLinks : groups.preserveLinks;
-  return [...groups.common, ...conditionalRules].map((rule) => rule.text);
-}
+};

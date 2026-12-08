@@ -1,5 +1,6 @@
 import { generateSHA } from './hash.util';
 import { generatePath, normalizePath } from './link.util';
+import { normalizeText } from './normalizer.util';
 import { getHTMLReadability } from './readability.util';
 
 import { isPortalDomain, isSignInLink } from '../../common/portal-domains.config';
@@ -52,6 +53,13 @@ export interface BreadcrumbNode {
   iconTooltip?: string; // explanation for icon
   linkTooltip?: string; // explanation for color/boldness of label
   styleClass?: string; // for the label (used to set color and/or bold)
+}
+
+export interface LinkData {
+  label: string;
+  url: string;
+  anchor?: string;
+  query?: string;
 }
 
 /** Extracts data from an HTML document */
@@ -309,25 +317,35 @@ export function getBreadcrumb(doc: Document, baseUrl: string): BreadcrumbNode[] 
   return breadcrumbArray;
 }
 
-/** WIP: Get all links, link text, and anchors or queries from and HTML document */
-export function getLinkData(doc: Document, baseUrl: string): string[] {
-  const baseDomain = new URL(baseUrl).origin;
+/** Gets link text as a screen reader announces it (hidden text included)
+ *
+ *  Uses image alt text for linked images if there is no link text (unlikely)
+ */
+export function getLinkText(a: Element): string {
+  return normalizeText(a.textContent ?? '') || normalizeText(a.querySelector('img[alt]')?.getAttribute('alt') ?? '');
+}
+
+/** Get all links, link text, and anchors or queries from and HTML document */
+export function getLinkData(doc: Document, baseUrl?: string): LinkData[] | null {
   const links = Array.from(doc.querySelectorAll('main a'))
-    .map((a) => a.getAttribute('href'))
-    .filter((href): href is string => !!href)
-    .map((href) => {
+    .map((a): LinkData | null => {
       try {
+        const text = getLinkText(a);
+        const href = (a.getAttribute('href') ?? '').replace(/%23/gi, '#').replace(/%3F/gi, '?');
         const url = new URL(href, baseUrl);
+        const anchor = url.hash;
+        const query = url.search;
         url.hash = '';
         url.search = '';
-        return normalizePath(url.href.replace('/content/canadasite', ''));
+        const link = normalizePath(url.href.replace('/content/canadasite', ''));
+        return { label: text, url: link, anchor, query };
       } catch {
         return null;
       }
     })
-    .filter((href): href is string => !!href)
-    .filter((href) => new URL(href).origin === baseDomain);
-  return [...new Set(links)];
+    .filter((link): link is LinkData => link !== null);
+
+  return links;
 }
 
 export function stringToDoc(html: string): Document {

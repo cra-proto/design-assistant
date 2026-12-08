@@ -36,7 +36,7 @@ export interface OutgoingLink {
 
 export interface PairInfo {
   path: string;
-  pairPath: string | null; // opposite-language path, or null when unknown
+  oppPath: string | null; // opposite-language path, or null when unknown
   indexed: boolean; // false when the page isn't in the index (yet)
 }
 
@@ -92,19 +92,23 @@ export async function getPairs(paths: string[]): Promise<Map<string, PairInfo>> 
       keys = res.UnprocessedKeys?.[PAGES]?.Keys ?? [];
     }
   }
-  return new Map(unique.map((path) => [path, { path, pairPath: (found.get(path)?.pairPath as string | undefined) ?? null, indexed: found.has(path) }]));
+  return new Map(unique.map((path) => [path, { path, oppPath: (found.get(path)?.pairPath as string | undefined) ?? null, indexed: found.has(path) }]));
 }
 
+const toPageItem = ({ pairPath, unpublishedPk, ...rest }: Record<string, any>) => ({ ...rest, oppPath: pairPath });
+
+const toPageItems = (page: Paged<Record<string, any>>) => ({ ...page, items: page.items.map(toPageItem) });
+
 /** Every page under a path (at any depth). Includes unpublished pages so filter on status! */
-export function getChildren(path: string, cursor?: string) {
-    return queryPage({
+export async function getChildren(path: string, cursor?: string) {
+    return toPageItems(await queryPage({
     TableName: PAGES,
     KeyConditionExpression: 'pk = :pk AND begins_with(#p, :prefix)',
     ExpressionAttributeNames: { '#p': 'path' },
     ExpressionAttributeValues: { ':pk': pagePk(path), ':prefix': `${path}/` },
   },
 cursor,
-);
+));
 }
 
 /** Referring links for a given path. Defaults to `['main']` but can include both `['main', 'breadcrumb']`. Unpublished pages are not included since their outgoing links are removed. */
@@ -166,8 +170,8 @@ export async function getOutgoing(path: string, cursor?: string): Promise<Paged<
 }
 
 /** Unpublished pages, oldest to newest. Uses the sparse `unpublished` GSI. */
-export function getUnpublished(cursor?: string) {
-  return queryPage(
+export async function getUnpublished(cursor?: string) {
+  return toPageItems(await queryPage(
     {
       TableName: PAGES,
       IndexName: 'unpublished',
@@ -175,7 +179,7 @@ export function getUnpublished(cursor?: string) {
       ExpressionAttributeValues: { ':g': 'UNPUBLISHED' },
     },
     cursor,
-  );
+  ));
 }
 
 /** Counts matching items without returning them */
@@ -300,7 +304,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
 
     switch (type) {
       case 'pair':
-        return json(200, { path, pairPath: (await getPair(path)) ?? null });
+        return json(200, { path, oppPath: (await getPair(path)) ?? null });
       case 'counts':
         return json(200, await getCounts(path));
       case 'children':

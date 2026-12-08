@@ -1,5 +1,7 @@
 import { marker } from '@colsen1991/ngx-translate-extract-marker';
 
+import { Lang } from '../data.model';
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 function markForTranslation() {
   marker('aiPrompt.alerts._title');
@@ -49,7 +51,7 @@ function markForTranslation() {
   marker('aiPrompt.craTerminology.terms.royalAssent');
 }
 
-export interface PromptConfig<TPipeline = unknown> {
+export interface PromptConfig {
   role: RoleKey; // Shared
   task: string; // Unique task
   rubric: RubricKey[]; // Shared
@@ -57,7 +59,7 @@ export interface PromptConfig<TPipeline = unknown> {
   jsonSchema?: string; // Unique schema
   examples?: string; // reference to example set for additional prompt set-up
   available?: boolean; // Hides prompt in prod if not ready
-  pipeline?: TPipeline; // Optional workflow-specific prompt configuration
+  pipeline?: AlertRewritePipelineConfig; // Optional workflow-specific prompt configuration
 }
 
 export interface ChatMessage {
@@ -88,12 +90,60 @@ export interface AlertRewritePipelineConfig {
   };
 }
 
-export type AlertRewritePromptConfig = PromptConfig<AlertRewritePipelineConfig> & {
-  pipeline: AlertRewritePipelineConfig;
-};
+export interface AlertRewriteExample {
+  id: string;
+  tags: string[];
+  purposeTags?: string[];
+  criteria: string[];
+  egText: string;
+  egHeading?: string;
+  egHtml?: string;
+  egLinks?: AlertRewriteExampleLink[];
+  notes?: string;
+}
 
-export type PagePromptConfigs = Record<PagePromptKey, PromptConfig> & {
-  [PagePromptKey.AlertRewrite]: AlertRewritePromptConfig;
+export interface AlertRewriteExampleLink {
+  id: string;
+  text: string;
+  href?: string;
+}
+
+export interface CraTerminologyEntryConfig {
+  id: string;
+  language: Lang;
+  termKey: string;
+  introduction: 'allowed' | 'source-only';
+  disallowedShortFormKeys: string[];
+  additionalInstructions?: readonly string[];
+}
+
+export interface ResolvedCraTerminologyEntry extends CraTerminologyEntryConfig {
+  term: string;
+  disallowedShortForms: string[];
+}
+
+export interface CraTerminologyViolation {
+  type: 'introduced' | 'shortened';
+  entry: ResolvedCraTerminologyEntry;
+}
+
+export interface SkillPromptRule {
+  id: string;
+  severity?: 'must' | 'should';
+  text: string;
+}
+
+export interface SkillPromptGroupMap {
+  [SkillPromptKey.CanadaCaStyle]: 'common';
+  [SkillPromptKey.LinkWriting]: 'common' | 'preserveLinks' | 'tooManyLinks';
+}
+
+export interface SkillPromptConfig<TGroup extends string = string> {
+  groups: Readonly<Record<TGroup, readonly SkillPromptRule[]>>;
+}
+
+export type SkillPromptSet = {
+  readonly [Key in SkillPromptKey]: SkillPromptConfig<SkillPromptGroupMap[Key]>;
 };
 
 //Shared role fragments

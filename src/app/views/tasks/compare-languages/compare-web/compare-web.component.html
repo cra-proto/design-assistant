@@ -12,7 +12,7 @@
   <div class="flex gap-2 surface-card h-75vh" #wrapper>
     <div [class]="styleCardService.cardStyles(undefined, undefined, true)" class="flex flex-column flex-1 min-w-0">
       <div class="flex justify-content-between gap-2 border-bottom-1 surface-border">
-        <h2 class="px-4 pt-4 pb-2 m-0 h-4rem">{{ 'languages.webView.englishPage' | translate }}</h2>
+        <h2 class="px-4 pt-4 pb-2 m-0 h-4rem">{{ 'common.language.englishPage' | translate }}</h2>
         @if (isFullScreen()) {
           <p-button (onClick)="toggleFullscreen()" icon="pi pi-times" rounded text />
         }
@@ -21,7 +21,7 @@
     </div>
     <div [class]="styleCardService.cardStyles(undefined, undefined, true)" class="flex flex-column flex-1 min-w-0">
       <div class="flex justify-content-between gap-2 border-bottom-1 surface-border">
-        <h2 class="px-4 pt-4 pb-2 m-0 h-4rem">{{ 'languages.webView.frenchPage' | translate }}</h2>
+        <h2 class="px-4 pt-4 pb-2 m-0 h-4rem">{{ 'common.language.frenchPage' | translate }}</h2>
         @if (isFullScreen()) {
           <p-button (onClick)="toggleFullscreen()" icon="pi pi-times" rounded text />
         }

@@ -25,9 +25,13 @@ export function generatePath(url: string): string {
  *
  *  Use when comparing two paths to see if they are the same */
 export function normalizePath(path: string): string {
+  // Return tel: and mailto: links as-is
+  if (/^(tel|mailto):/i.test(path)) {
+    return path;
+  }
   let clean = path.split('?')[0].split('#')[0]; // strip anchors and queries
   clean = clean.replace(/\/+$/, ''); // remove trailing slash
-  //Return link with .html
+  // Return link with .html
   if (/\.html$/i.test(clean)) {
     return clean;
   }
@@ -97,4 +101,10 @@ export function getUrlLang(url: string): 'en' | 'fr' | null {
   if (url.includes('/en/') || url.endsWith('en.html') || url.startsWith('en/')) return 'en';
   else if (url.includes('/fr/') || url.endsWith('fr.html') || url.startsWith('fr/')) return 'fr';
   else return null;
+}
+
+/** Encodes a string of text to be highlighted on the destingation page */
+export function buildHighlightUrl(url: string, text: string): string {
+  const encoded = encodeURIComponent(text).replace(/-/g, '%2D');
+  return `${url}#:~:text=${encoded}`;
 }

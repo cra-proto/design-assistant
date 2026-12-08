@@ -372,14 +372,29 @@
 
   <section [class]="styleCardService.cardStyles()">
     <h2 id="release">Release notes</h2>
-    <h3 id="0-8-8">Release 0.8.8 (Nov 26, 2026)</h3>
+    <h3 id="0-8-9">Release 0.8.9 (Dec 3, 2026)</h3>
+    <h4>New panning option</h4>
+    <ul>
+      <li>Make IA diagram pannable</li>
+      <li>Add user setting to choose right or left click for panning</li>
+    </ul>
+    <h3 id="0-8-8">Release 0.8.8 (Dec 2, 2026)</h3>
     <h4>New database</h4>
     <ul>
       <li>Set up referring link DB & update schedule (still needs testing before we can surface referring links in AIDA)</li>
     </ul>
+    <h4>New tools</h4>
+    <ul>
+      <li>Add link comparison to "Compare languages" tool</li>
+    </ul>
+    <h4>Bug fixes</h4>
+    <ul>
+      <li>For Jekyll exports, defer loading inline scripts until after DOM content</li>
+    </ul>
     <h4>Other changes</h4>
     <ul>
-      <li>Reorganized files (fetch service has been split into several utilities)</li>
+      <li>Reorganize fetch service (split functions into several utilities)</li>
+      <li>Reorganize alerts prompts (move interfaces and functions to separate files)</li>
     </ul>
     <h3 id="0-8-7">Release 0.8.7 (Nov 19, 2026)</h3>
     <h4>Bug fixes</h4>

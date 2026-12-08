@@ -156,6 +156,13 @@ export class HtmlNormalizationService {
     });
   }
 
+  public updateFontAwesome(doc: Document): void {
+    doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"][href*="use.fontawesome.com"]').forEach((link) => {
+      link.removeAttribute('integrity');
+      link.removeAttribute('crossorigin');
+    });
+  }
+
   // 2. Remove irrelevent stuff
   private cleanupUnnecessaryElements(doc: Document): void {
     const noisySelectors = ['section#chat-bottom-bar', '#gc-pft', '.wb-disable-allow', 'body > header', 'footer', 'charlie'];

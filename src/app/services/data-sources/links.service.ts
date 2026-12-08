@@ -20,7 +20,7 @@ export interface PageItem {
   pk: string;
   path: string;
   lang: string;
-  pairPath?: string;
+  oppPath?: string;
   lastmod?: string;
   lastCrawled?: string;
   status: 'published' | 'unpublished';
@@ -50,7 +50,7 @@ export interface LinkCounts {
 
 export interface LinkPair {
   path: string;
-  pairPath: string | null; // null when unknown
+  oppPath: string | null; // null when unknown
   indexed: boolean; // false when the page isn't in the index yet
 }
 
@@ -93,8 +93,8 @@ export class LinksService {
 
   /** Returns the opposite-language path, or null if the page or its pair isn't indexed */
   async getPair(path: string): Promise<string | null> {
-    const result = await this.get<{ path: string; pairPath: string | null }>('pair', path);
-    return result.pairPath;
+    const result = await this.get<{ path: string; oppPath: string | null }>('pair', path);
+    return result.oppPath;
   }
 
   /** Returns all child pages under the path, including unpublished ones since they impact move references */

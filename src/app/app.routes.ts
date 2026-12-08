@@ -284,11 +284,6 @@ export const routes: Routes = [
         loadComponent: () => import('./views/toolbox/dev-tools/prompt-editor-backup/prompt-editor.component').then((m) => m.PromptEditorBackupComponent),
         title: 'dev.prompts._title.backup',
       },
-      {
-        path: 'skill-editor',
-        loadComponent: () => import('./views/toolbox/dev-tools/skill-editor/skill-editor.component').then((m) => m.SkillEditorComponent),
-        title: 'dev.skills._title',
-      },
     ],
   },
   //404

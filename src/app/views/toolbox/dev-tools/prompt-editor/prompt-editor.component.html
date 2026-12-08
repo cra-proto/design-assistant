@@ -45,13 +45,6 @@
                     <label [for]="'show_' + fragment.key" class="cursor-pointer font-semibold">{{ fragment.label | translate }}</label>
                   </div>
                 }
-              } @else if (isSkillsTab(tab)) {
-                @for (skill of tab.skills; track skill.enumKey) {
-                  <div class="flex flex-row align-content-center gap-2">
-                    <p-checkbox [binary]="true" [inputId]="'show_' + skill.enumKey" [ngModel]="isPromptVisible(skill.enumKey)" (ngModelChange)="togglePrompt(skill.enumKey)" />
-                    <label [for]="'show_' + skill.enumKey" class="cursor-pointer font-semibold">{{ skill.translationKey | translate }}</label>
-                  </div>
-                }
               } @else if (isExamplesTab(tab)) {
                 @for (exampleSet of tab.exampleSets; track exampleSet.key) {
                   <div class="flex flex-row align-items-center gap-2">
@@ -92,12 +85,12 @@
                 }
               }
               <!--Skills-->
-              @if (isSkillsTab(tab)) {
+              @if (isPromptSkill(tab?.prompts?.[0])) {
                 <div class="compact-prompt-editor">
-                  @for (skill of tab.skills; track skill.enumKey) {
-                    @if (isPromptVisible(skill.enumKey)) {
-                      <h2 class="my-0">{{ skill.translationKey | translate }}</h2>
-                      @for (group of getSkillGroups(skill); track group.key) {
+                  @for (prompt of tab.prompts; track prompt.enumKey) {
+                    @if (isPromptVisible(prompt.enumKey)) {
+                      <h2 class="my-0">{{ prompt.translationKey | translate }}</h2>
+                      @for (group of getSkillGroups(prompt); track group.key) {
                         <h3>{{ getSkillGroupLabel(group.key) | translate }}</h3>
                         @for (rule of group.rules; track rule.id) {
                           <div class="flex flex-column gap-2">
@@ -105,7 +98,7 @@
                               <p-iftalabel class="w-12rem">
                                 <p-select
                                   [(ngModel)]="rule.severity"
-                                  [id]="skill.enumKey + '_' + rule.id + '_severity'"
+                                  [id]="prompt.enumKey + '_' + rule.id + '_severity'"
                                   [options]="skillSeverityOptions"
                                   (onChange)="updateDiff()"
                                   appendTo="body"
@@ -116,12 +109,12 @@
                                   <ng-template let-option pTemplate="item">{{ option.label | translate }}</ng-template>
                                   <ng-template let-option pTemplate="selectedItem">{{ option.label | translate }}</ng-template>
                                 </p-select>
-                                <label [for]="skill.enumKey + '_' + rule.id + '_severity'">{{ 'dev.prompts.skills.severity._label' | translate }}</label>
+                                <label [for]="prompt.enumKey + '_' + rule.id + '_severity'">{{ 'dev.prompts.skills.severity._label' | translate }}</label>
                               </p-iftalabel>
                             }
                             <p-iftalabel>
-                              <textarea [(ngModel)]="rule.text" [autoResize]="true" [id]="skill.enumKey + '_' + rule.id" (ngModelChange)="updateDiff()" fluid pTextarea rows="2"></textarea>
-                              <label [for]="skill.enumKey + '_' + rule.id">{{ rule.id }}</label>
+                              <textarea [(ngModel)]="rule.text" [autoResize]="true" [id]="prompt.enumKey + '_' + rule.id" (ngModelChange)="updateDiff()" fluid pTextarea rows="2"></textarea>
+                              <label [for]="prompt.enumKey + '_' + rule.id">{{ rule.id }}</label>
                             </p-iftalabel>
                           </div>
                         }
@@ -158,7 +151,7 @@
                 </div>
               }
               <!--Full prompts-->
-              @if (!isFragmentsTab(tab) && !isSkillsTab(tab) && !isExamplesTab(tab)) {
+              @else if (!isFragmentsTab(tab) && !isSkillsTab(tab) && !isExamplesTab(tab)) {
                 @for (prompt of tab.prompts; track prompt.enumKey) {
                   <!-- String editor -->
                   @if (isPromptString(prompt)) {

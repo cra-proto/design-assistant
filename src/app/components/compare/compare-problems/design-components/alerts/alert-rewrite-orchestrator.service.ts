@@ -10,17 +10,12 @@ import { AlertContextService } from './alert-context.service';
 import { AlertRewriteGuardService } from './alert-rewrite-guard.service';
 import { AlertRewriteIssueInput, AlertRewriteRepairCandidate, AlertRewriteResult, AlertRewriteService } from './alert-rewrite.service';
 
-import { PagePromptKey } from '../../../../../common/prompts/prompt.model';
+import { findCraTerminologyViolations, getMatchedCraTerminology, resolveCraTerminologyEntries } from '../../../../../common/prompts/prompt.util';
 
-import {
-  CraTerminologyEntries,
-  CraTerminologyInstructions,
-  findCraTerminologyViolations,
-  getMatchedCraTerminology,
-  resolveCraTerminologyEntries,
-  type CraTerminologyLanguage,
-  type ResolvedCraTerminologyEntry,
-} from '../../../../../common/prompts/cra-terminology.prompt';
+import { Lang } from '../../../../../common/data.model';
+import { PagePromptKey, ResolvedCraTerminologyEntry } from '../../../../../common/prompts/prompt.model';
+
+import { CraTerminologyEntries, CraTerminologyInstructions } from '../../../../../common/prompts/cra-terminology.prompt';
 import { PagePrompts } from '../../../../../common/prompts/page.prompts';
 import { coerceInteractiveResultLeadIns, getReportableAlerts } from './alert-reportable.utils';
 
@@ -122,14 +117,14 @@ export class AlertRewriteOrchestratorService {
     includeExamples: boolean;
     useCompactAlertsPageContext: boolean;
     forceLocalRepairForTesting: boolean;
-    contentLanguage?: CraTerminologyLanguage;
+    contentLanguage?: Lang;
   }): Promise<{
     formattedHtml: string;
     fallbackNotices: AlertRewriteFallbackNotice[];
   }> {
     const start = performance.now();
     const timings = this.createTimings();
-    const rewriteConfig = PagePrompts[PagePromptKey.AlertRewrite].pipeline;
+    const rewriteConfig = PagePrompts[PagePromptKey.AlertRewrite].pipeline!;
     const retryInstructions = rewriteConfig.retryInstructions;
 
     let timingStart = performance.now();
@@ -628,14 +623,14 @@ export class AlertRewriteOrchestratorService {
     return coerceInteractiveResultLeadIns(this.translate.instant('problems.alerts.interactiveResultLeadIns'));
   }
 
-  private getContentLanguage(doc: Document): CraTerminologyLanguage {
+  private getContentLanguage(doc: Document): Lang {
     const documentLanguage = (doc.documentElement.getAttribute('lang') || '').trim().toLowerCase();
     if (documentLanguage.startsWith('fr')) return 'fr';
     if (documentLanguage.startsWith('en')) return 'en';
     return this.translate.currentLang()?.startsWith('fr') ? 'fr' : 'en';
   }
 
-  private async ensureTerminologyTranslationsLoaded(language: CraTerminologyLanguage): Promise<void> {
+  private async ensureTerminologyTranslationsLoaded(language: Lang): Promise<void> {
     const probeKey = CraTerminologyEntries.find((entry) => entry.language === language)?.termKey;
     if (!probeKey) return;
 
