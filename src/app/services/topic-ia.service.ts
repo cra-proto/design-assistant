@@ -9,6 +9,7 @@ export interface TopicIaNodeData {
   url: string;
   originalParent?: string;
   visits?: number;
+  dropdownOptionCount?: number;
 }
 
 export interface TopicIaBrokenLink {
@@ -50,6 +51,8 @@ interface TopicPageMetadata {
   h1: string;
   breadcrumb: TopicIaBreadcrumbItem[];
   links: string[];
+  dropdownOptionCounts: Map<string, number>;
+  dropdownOptionUrls: Set<string>;
   status: number;
 }
 
@@ -57,6 +60,7 @@ interface TopicIaCrawlState {
   total: number;
   processed: number;
   rootBreadcrumb: TopicIaBreadcrumbItem[];
+  dropdownOptionUrls: Set<string>;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -76,7 +80,7 @@ export class TopicIaService {
   async buildIaTree(rootUrl: string, depth: number, options?: TopicIaBuildOptions): Promise<TopicIaResult> {
     const normalizedRoot = this.normalizeUrl(rootUrl);
     const brokenLinks: TopicIaBrokenLink[] = [];
-    const state: TopicIaCrawlState = { total: 1, processed: 0, rootBreadcrumb: [] };
+    const state: TopicIaCrawlState = { total: 1, processed: 0, rootBreadcrumb: [], dropdownOptionUrls: new Set() };
     options?.onStart?.(state.total);
 
     try {
@@ -124,11 +128,13 @@ export class TopicIaService {
     state: TopicIaCrawlState,
     brokenLinks: TopicIaBrokenLink[],
     options?: TopicIaBuildOptions,
+    dropdownOptionCounts = new Map<string, number>(),
   ): Promise<TreeNode<TopicIaNodeData>[]> {
     if (depth <= 0) return [];
     const nodes: TreeNode<TopicIaNodeData>[] = [];
 
     for (const url of urls) {
+      if (state.dropdownOptionUrls.has(this.normalizeUrl(url))) continue;
       const metadata = await this.getPageMetadata(url);
       state.processed += 1;
       options?.onProgress?.(state.processed, state.total);
@@ -137,6 +143,7 @@ export class TopicIaService {
         brokenLinks.push({ parentUrl, url, status: metadata.status });
         continue;
       }
+      metadata.dropdownOptionUrls.forEach((dropdownUrl) => state.dropdownOptionUrls.add(dropdownUrl));
       if (!parentUrl) state.rootBreadcrumb = metadata.breadcrumb;
       if (parentUrl && this.normalizeUrl(metadata.breadcrumb.at(-1)?.url ?? '') !== this.normalizeUrl(parentUrl)) continue;
 
@@ -146,6 +153,7 @@ export class TopicIaService {
           h1: metadata.h1 || url,
           url,
           originalParent: parentUrl,
+          dropdownOptionCount: dropdownOptionCounts.get(this.normalizeUrl(url)),
         },
         expanded: true,
         children: [],
@@ -153,10 +161,10 @@ export class TopicIaService {
 
       if (metadata.links.length && depth > 1) {
         const limit = this.skipFormsAndPubs.has(url) ? 5 : metadata.links.length;
-        const links = metadata.links.slice(0, limit);
+        const links = metadata.links.filter((link) => !state.dropdownOptionUrls.has(this.normalizeUrl(link))).slice(0, limit);
         state.total += links.length;
         options?.onProgress?.(state.processed, state.total);
-        node.children = await this.buildIaTreeInternal(links, depth - 1, url, state, brokenLinks, options);
+        node.children = await this.buildIaTreeInternal(links, depth - 1, url, state, brokenLinks, options, metadata.dropdownOptionCounts);
       }
 
       nodes.push(node);
@@ -168,7 +176,7 @@ export class TopicIaService {
   private async getPageMetadata(url: string): Promise<TopicPageMetadata> {
     try {
       const response = await this.fetchService.fetchContentAndStatus(url, 'prod', 1, 'none', true);
-      if (response.status !== 200) return { h1: '', breadcrumb: [], links: [], status: response.status || 0 };
+      if (response.status !== 200) return { h1: '', breadcrumb: [], links: [], dropdownOptionCounts: new Map(), dropdownOptionUrls: new Set(), status: response.status || 0 };
 
       const doc = response.doc;
       const h1 = Array.from(doc.querySelectorAll('h1'))
@@ -187,12 +195,30 @@ export class TopicIaService {
         .filter((value): value is TopicIaBreadcrumbItem => !!value);
       const root = doc.querySelector('main');
       const rootUrl = new URL(response.finalUrl || url);
+      const dropdownOptionCounts = new Map<string, number>();
+      const dropdownOptionUrls = new Set<string>();
+      root?.querySelectorAll<HTMLElement>('.wb-fieldflow').forEach((fieldflow) => {
+        const item = fieldflow.closest<HTMLElement>('.col-lg-4, .col-md-6, li');
+        const primaryLink = item?.querySelector<HTMLAnchorElement>('h2 a[href], h3 a[href]');
+        const primaryUrl = primaryLink ? this.resolveHttpUrl(primaryLink.getAttribute('href') ?? '', response.finalUrl || url) : null;
+        const optionUrls = Array.from(fieldflow.querySelectorAll<HTMLAnchorElement>('a[href]'))
+          .map((anchor) => this.resolveHttpUrl(anchor.getAttribute('href') ?? '', response.finalUrl || url))
+          .filter((optionUrl): optionUrl is string => !!optionUrl);
+        optionUrls.forEach((optionUrl) => dropdownOptionUrls.add(this.normalizeUrl(optionUrl)));
+        const optionCount = optionUrls.length;
+        if (primaryUrl && optionCount) {
+          const key = this.normalizeUrl(primaryUrl);
+          dropdownOptionCounts.set(key, (dropdownOptionCounts.get(key) ?? 0) + optionCount);
+        }
+      });
       const links = root
         ? Array.from(
             new Set(
               Array.from(root.querySelectorAll<HTMLAnchorElement>('a[href]'))
+                .filter((anchor) => !anchor.closest('.wb-fieldflow'))
                 .map((anchor) => this.resolveHttpUrl(anchor.getAttribute('href') ?? '', response.finalUrl || url))
                 .filter((value): value is string => !!value)
+                .filter((value) => !dropdownOptionUrls.has(this.normalizeUrl(value)))
                 .filter((value) => {
                   const candidate = new URL(value);
                   return candidate.origin === rootUrl.origin && this.normalizeUrl(value) !== this.normalizeUrl(response.finalUrl || url);
@@ -201,9 +227,9 @@ export class TopicIaService {
           )
         : [];
 
-      return { h1, breadcrumb, links, status: response.status };
+      return { h1, breadcrumb, links, dropdownOptionCounts, dropdownOptionUrls, status: response.status };
     } catch {
-      return { h1: '', breadcrumb: [], links: [], status: 0 };
+      return { h1: '', breadcrumb: [], links: [], dropdownOptionCounts: new Map(), dropdownOptionUrls: new Set(), status: 0 };
     }
   }
 

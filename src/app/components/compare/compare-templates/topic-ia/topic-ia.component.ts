@@ -24,6 +24,8 @@ import { UserSettingsService } from '../../../../services/user-settings.service'
 
 import { generateUrl } from '../../../../utilities/html/link.util';
 
+import { TOPIC_PAGE_SECTION_LIMITS } from '../../../../common/topic-page.config';
+
 import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanSection } from '../../../../common/data.model';
 
 @Component({
@@ -61,6 +63,7 @@ export class TopicIaComponent {
   readonly generatedHtml = output<string>();
 
   protected depth = 3;
+  protected readonly sectionLimits = TOPIC_PAGE_SECTION_LIMITS;
   protected readonly loading = signal(false);
   protected readonly generating = signal(false);
   protected readonly includeHeroImage = signal(true);
@@ -146,6 +149,7 @@ export class TopicIaComponent {
       this.existingTopicPage.set(currentPage.isTopicPage);
       this.currentSections = currentPage.sections;
       this.addCurrentLinksMissingFromIa(suggestionTree);
+      this.sortInitialSuggestions(suggestionTree);
       this.applySuggestionStates(suggestionTree);
       this.suggestionTree.set(suggestionTree);
       this.parentLinkFound.set(parentLinkFound);
@@ -288,6 +292,7 @@ export class TopicIaComponent {
           url,
           visits: this.topicIaService.getVisitsForUrl(url) ?? undefined,
           description: current.description,
+          dropdownOptionCount: current.dropdownOptionCount,
           currentSection: current.section,
           isCategory: false,
           missingFromIa: true,
@@ -308,15 +313,19 @@ export class TopicIaComponent {
           node.data.currentSection = current?.section;
           node.data.description ??= current?.description;
           node.data.diffState = !this.existingTopicPage()
-            ? 'suggested'
-            : node.data.missingFromIa
-              ? current?.section === targetSection
-                ? 'missingIaMatch'
-                : 'missingIaMove'
-              : !current
-                ? 'new'
-                : targetSection === 'notSuggested'
-                  ? 'remove'
+            ? targetSection === 'notSuggested'
+              ? 'suggested'
+              : 'new'
+            : targetSection === 'notSuggested'
+              ? current
+                ? 'remove'
+                : 'suggested'
+              : node.data.missingFromIa
+                ? current?.section === targetSection
+                  ? 'missingIaMatch'
+                  : 'missingIaMove'
+                : !current
+                  ? 'new'
                   : current.section === targetSection
                     ? 'match'
                     : 'move';
@@ -324,6 +333,34 @@ export class TopicIaComponent {
       }
     }
     this.groupNotSuggestedPillRows(tree);
+  }
+
+  private sortInitialSuggestions(tree: TreeNode<TopicIaEditorNodeData>[]): void {
+    const byVisits = (left: TreeNode<TopicIaEditorNodeData>, right: TreeNode<TopicIaEditorNodeData>): number => (right.data?.visits ?? -1) - (left.data?.visits ?? -1);
+    const liveOrder = (node: TreeNode<TopicIaEditorNodeData>, section: TopicPageCurrentLink['section']): number | null => {
+      const current = this.currentSections.get(this.sectionExtractor.normalizeUrl(node.data?.url ?? ''));
+      return current?.section === section ? current.order : null;
+    };
+
+    for (const category of tree) {
+      const children = category.children;
+      if (!children?.length) continue;
+      if (category.data?.sectionKey === 'mostRequested') {
+        category.children = [...children].sort(byVisits);
+        continue;
+      }
+      if (category.data?.sectionKey !== 'doormats' && category.data?.sectionKey !== 'features') continue;
+
+      const section = category.data.sectionKey;
+      category.children = [...children].sort((left, right) => {
+        const leftOrder = liveOrder(left, section);
+        const rightOrder = liveOrder(right, section);
+        if (leftOrder !== null && rightOrder !== null) return leftOrder - rightOrder;
+        if (leftOrder !== null) return -1;
+        if (rightOrder !== null) return 1;
+        return byVisits(left, right);
+      });
+    }
   }
 
   private groupNotSuggestedPillRows(tree: TreeNode<TopicIaEditorNodeData>[]): void {
@@ -356,6 +393,7 @@ export class TopicIaComponent {
           originalParent: item.originalParent,
           currentSection: item.currentSection,
           missingFromIa: item.missingFromIa,
+          dropdownOptionCount: item.dropdownOptionCount,
           isCategory: false,
         },
         draggable: true,
@@ -373,6 +411,7 @@ export class TopicIaComponent {
       originalParent: node.data?.originalParent,
       currentSection: 'currentSection' in (node.data ?? {}) ? (node.data as TopicIaEditorNodeData).currentSection : undefined,
       missingFromIa: 'missingFromIa' in (node.data ?? {}) ? (node.data as TopicIaEditorNodeData).missingFromIa : undefined,
+      dropdownOptionCount: node.data?.dropdownOptionCount,
     };
   }
 
@@ -426,6 +465,7 @@ export class TopicIaComponent {
           section: item.currentSection,
           label: item.label,
           description: item.description,
+          order: 0,
         });
       }
     }
@@ -450,6 +490,7 @@ export class TopicIaComponent {
             url: item.url,
             visits: item.visits,
             originalParent: item.originalParent,
+            dropdownOptionCount: item.dropdownOptionCount,
           },
           children: [],
         })),
@@ -465,6 +506,7 @@ export class TopicIaComponent {
       url: node.data?.url ?? '',
       visits: node.data?.visits,
       originalParent: node.data?.originalParent,
+      dropdownOptionCount: node.data?.dropdownOptionCount,
       children: (node.children ?? []).map((child) => this.storeDetectedNode(child)),
     };
   }
@@ -477,6 +519,7 @@ export class TopicIaComponent {
         url: node.url,
         visits: node.visits,
         originalParent: node.originalParent,
+        dropdownOptionCount: node.dropdownOptionCount,
       },
       expanded: true,
       children: node.children.map((child) => this.restoreDetectedNode(child)),
@@ -524,21 +567,14 @@ export class TopicIaComponent {
   }
 
   private suggestionBackground(node: TreeNode<TopicIaEditorNodeData>, darkMode: boolean): string | null {
-    if (node.data?.isCategory && node.data.sectionKey === 'mostRequested') {
-      return darkMode ? 'bg-blue-800 hover:bg-blue-700 text-white' : 'bg-blue-100 hover:bg-blue-200 text-black';
-    }
-
     switch (node.data?.diffState) {
-      case 'match':
+      case 'new':
         return darkMode ? 'bg-green-800 hover:bg-green-700 text-white' : 'bg-green-100 hover:bg-green-200 text-black';
       case 'move':
+      case 'missingIaMove':
         return darkMode ? 'topic-bg-amber-700 topic-hover-amber-600 text-black' : 'topic-bg-amber-100 topic-hover-amber-200 text-black';
       case 'remove':
         return darkMode ? 'bg-red-700 hover:bg-red-600 text-white' : 'bg-red-100 hover:bg-red-200 text-black';
-      case 'missingIaMatch':
-        return darkMode ? 'bg-green-900 hover:bg-green-800 text-white' : 'bg-green-700 hover:bg-green-600 text-white';
-      case 'missingIaMove':
-        return darkMode ? 'topic-bg-amber-800 topic-hover-amber-700 text-black' : 'topic-bg-amber-600 topic-hover-amber-500 text-black';
       default:
         return null;
     }

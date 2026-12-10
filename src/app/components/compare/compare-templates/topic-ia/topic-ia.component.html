@@ -1,5 +1,7 @@
 <div class="mt-4">
-  <p>{{ 'editPages.templates.topicIa.description' | translate }}</p>
+  <p>{{ 'editPages.templates.topicIa.instructions.create' | translate }}</p>
+  <p>{{ 'editPages.templates.topicIa.instructions.placeholders' | translate }}</p>
+  <p>{{ 'editPages.templates.topicIa.instructions.webPage' | translate }}</p>
 
   <div class="flex flex-row flex-wrap align-items-end gap-3">
     <div class="flex flex-column gap-1">
@@ -30,7 +32,15 @@
       </div>
     }
 
-    <h2>{{ 'editPages.templates.topicIa.suggestedStructure' | translate }}</h2>
+    <div class="topic-ia-heading-row">
+      <h2>{{ 'editPages.templates.topicIa.suggestedStructure' | translate }}</h2>
+      <div [attr.aria-label]="'editPages.templates.topicIa.legend.label' | translate" class="topic-ia-legend" role="list">
+        <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-unchanged" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.unchanged' | translate }}</span>
+        <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-new" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.new' | translate }}</span>
+        <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-moved" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.moved' | translate }}</span>
+        <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-removed" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.removed' | translate }}</span>
+      </div>
+    </div>
     <p>{{ 'editPages.templates.topicIa.suggestedDescription' | translate }}</p>
     @if (!iaResult.visitsLoaded) {
       <p-message [text]="'editPages.templates.topicIa.visitsUnavailable' | translate" severity="warn" />
@@ -57,6 +67,12 @@
         } @else if (node.data?.isCategory) {
           <span class="font-bold">{{ sectionLabelKey(node) | translate }}</span>
           <span class="topic-ia-count ml-2">{{ node.children?.length ?? 0 }}</span>
+          @if (node.data?.sectionKey === 'features' && (node.children?.length ?? 0) > sectionLimits.features) {
+            <span class="topic-ia-limit-pill ml-2">{{ 'editPages.templates.topicIa.featuresLimitWarning' | translate }}</span>
+          }
+          @if (node.data?.sectionKey === 'mostRequested' && (node.children?.length ?? 0) > sectionLimits.mostRequested) {
+            <span class="topic-ia-limit-pill ml-2">{{ 'editPages.templates.topicIa.mostRequestedLimitWarning' | translate }}</span>
+          }
         } @else {
           <span class="flex align-items-center gap-2 w-full">
             <i class="pi pi-arrows-alt cursor-move text-color-secondary" aria-hidden="true"></i>
@@ -83,11 +99,18 @@
                 </span>
               }
             </span>
-            @if (node.data?.missingFromIa) {
-              <span class="topic-ia-status-pill topic-ia-status-missing">{{ 'editPages.templates.topicIa.notInDetectedIa' | translate }}</span>
-            }
             @if (node.data?.currentSection && ['move', 'remove', 'missingIaMove'].includes(node.data?.diffState)) {
               <span class="topic-ia-badge">{{ 'editPages.templates.topicIa.previouslyIn' | translate: { section: (previousSectionLabelKey(node) | translate) } }}</span>
+            }
+            @if (node.data?.dropdownOptionCount === 1) {
+              <span class="topic-ia-badge">{{ 'editPages.templates.topicIa.dropdownOption' | translate: { count: node.data?.dropdownOptionCount } }}</span>
+            } @else if ((node.data?.dropdownOptionCount ?? 0) > 1) {
+              <span class="topic-ia-badge">{{ 'editPages.templates.topicIa.dropdownOptions' | translate: { count: node.data?.dropdownOptionCount } }}</span>
+            }
+            @if (node.data?.missingFromIa) {
+              <span class="topic-ia-status-pill topic-ia-status-missing"
+                ><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ 'editPages.templates.topicIa.notInDetectedIa' | translate }}</span
+              >
             }
           </span>
         }

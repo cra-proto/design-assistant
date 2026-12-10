@@ -11,6 +11,7 @@ import {
   MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE,
 } from '../common/doormat-placeholder.config';
 import { MISSING_INTRODUCTION_PLACEHOLDER_ATTRIBUTE, MISSING_INTRODUCTION_PLACEHOLDER_KEY, MISSING_INTRODUCTION_PLACEHOLDER_VALUE } from '../common/intro-placeholder.config';
+import { TOPIC_PAGE_SECTION_LIMITS } from '../common/topic-page.config';
 
 import { TopicPagePlan, TopicPagePlanItem, TopicPagePlanSectionKey } from '../common/data.model';
 
@@ -35,10 +36,10 @@ export class TopicPageGeneratorService {
     const rescueLinks = this.rescueLinksHtml(source);
     const alerts = this.alertsHtml(source);
     const pageDetails = source.querySelector<HTMLElement>('.pagedetails')?.outerHTML ?? '';
-    const mostRequested = this.mostRequestedHtml(section('mostRequested').slice(0, 6), language);
-    const doormats = this.doormatsHtml(section('doormats').slice(0, 9), language);
+    const mostRequested = this.mostRequestedHtml(section('mostRequested').slice(0, TOPIC_PAGE_SECTION_LIMITS.mostRequested), language);
+    const doormats = this.doormatsHtml(section('doormats').slice(0, 9), language, this.fieldflowHtmlByUrl(source, plan.rootUrl));
     const focusOn = this.focusOnHtml(section('focusOn').slice(0, 6), language);
-    const featureItems = section('features').slice(0, 3);
+    const featureItems = section('features').slice(0, TOPIC_PAGE_SECTION_LIMITS.features);
     const allowSocial = this.isHighLevelTopicPage(plan);
     const allowContributor = this.shouldIncludeContributor(plan);
     const inlineSocial = featureItems.length === 2 && allowSocial && !allowContributor;
@@ -101,14 +102,17 @@ export class TopicPageGeneratorService {
     ].join('\n');
   }
 
-  private doormatsHtml(items: TopicPagePlanItem[], language: 'en' | 'fr'): string {
+  private doormatsHtml(items: TopicPagePlanItem[], language: 'en' | 'fr', fieldflowByUrl: Map<string, string>): string {
     const cards = items.length
-      ? items.map((item) => this.doormatItem(item)).join('\n')
-      : this.doormatItem({
-          label: language === 'fr' ? '[Aucun service disponible]' : '[No services available]',
-          url: '#',
-          description: language === 'fr' ? 'Décrivez les renseignements ou les tâches disponibles' : 'Describe the available information or tasks',
-        });
+      ? items.map((item) => this.doormatItem(item, fieldflowByUrl)).join('\n')
+      : this.doormatItem(
+          {
+            label: language === 'fr' ? '[Aucun service disponible]' : '[No services available]',
+            url: '#',
+            description: language === 'fr' ? 'Décrivez les renseignements ou les tâches disponibles' : 'Describe the available information or tasks',
+          },
+          fieldflowByUrl,
+        );
     return [
       '<section class="gc-srvinfo">',
       `  <h2 class="wb-inv">${language === 'fr' ? 'Services et renseignements' : 'Services and information'}</h2>`,
@@ -169,19 +173,36 @@ export class TopicPageGeneratorService {
     return `<li><a href="${this.escapeAttribute(item.url || '#')}">${this.escapeHtml(this.navigationLabel(item.label))}</a></li>`;
   }
 
-  private doormatItem(item: TopicPagePlanItem): string {
+  private doormatItem(item: TopicPagePlanItem, fieldflowByUrl: Map<string, string>): string {
     const description = item.description?.trim();
+    const fieldflow = item.dropdownOptionCount ? (fieldflowByUrl.get(this.normalizeUrl(item.url)) ?? '') : '';
+    const descriptionContent = [description ? this.escapeHtml(description) : this.escapeHtml(this.translate.instant(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY)), fieldflow].filter(Boolean).join(' ');
     const descriptionHtml = description
-      ? `<p>${this.escapeHtml(description)}</p>`
-      : `<p ${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE}">${this.escapeHtml(
-          this.translate.instant(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY),
-        )}</p>`;
+      ? `<p>${descriptionContent}</p>`
+      : `<p ${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE}">${descriptionContent}</p>`;
     return [
       '<div class="col-lg-4 col-md-6">',
       `  <h3><a href="${this.escapeAttribute(item.url || '#')}">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
       `  ${descriptionHtml}`,
       '</div>',
     ].join('\n');
+  }
+
+  private fieldflowHtmlByUrl(source: Document, baseUrl: string): Map<string, string> {
+    const fieldflows = new Map<string, string>();
+    source.querySelectorAll<HTMLElement>('.wb-fieldflow').forEach((fieldflow) => {
+      const item = fieldflow.closest<HTMLElement>('.col-lg-4, .col-md-6, li');
+      const primaryLink = item?.querySelector<HTMLAnchorElement>('h2 a[href], h3 a[href]');
+      const href = primaryLink?.getAttribute('href');
+      if (!href) return;
+      try {
+        const key = this.normalizeUrl(new URL(href, baseUrl).href);
+        fieldflows.set(key, [fieldflows.get(key), fieldflow.outerHTML].filter(Boolean).join(' '));
+      } catch {
+        // Ignore malformed source links.
+      }
+    });
+    return fieldflows;
   }
 
   private featureCardItem(item: TopicPagePlanItem, imageByUrl: Map<string, string>): string {

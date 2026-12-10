@@ -9,6 +9,8 @@ export interface TopicPageCurrentLink {
   section: TopicPageCurrentSection;
   label: string;
   description?: string;
+  dropdownOptionCount?: number;
+  order: number;
 }
 
 export interface TopicPageSectionExtraction {
@@ -59,6 +61,7 @@ export class TopicPageSectionExtractorService {
           section: 'doormats',
           label: this.cleanText(item.link.textContent) || item.url,
           description: this.legacyDescription(item.link) || undefined,
+          order: this.nextSectionOrder(sections, 'doormats'),
         });
       }
     }
@@ -86,8 +89,10 @@ export class TopicPageSectionExtractorService {
   }
 
   private collectLinks(containers: Iterable<Element>, section: TopicPageCurrentSection, baseUrl: string, result: Map<string, TopicPageCurrentLink>): void {
+    let order = this.nextSectionOrder(result, section);
     for (const container of containers) {
       container.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
+        if (link.closest('.wb-fieldflow')) return;
         if (section === 'features' && this.isSocialMediaLink(link, baseUrl)) return;
         const href = link.getAttribute('href');
         if (!href || href.startsWith('#')) return;
@@ -97,9 +102,23 @@ export class TopicPageSectionExtractorService {
           section,
           label: this.linkLabel(link, section) || href,
           description: section === 'doormats' ? this.doormatDescription(link) : section === 'features' ? this.featureDescription(link) : undefined,
+          dropdownOptionCount: section === 'doormats' ? (link.closest('.col-lg-4, .col-md-6, li')?.querySelectorAll('.wb-fieldflow a[href]').length ?? undefined) : undefined,
+          order,
         });
+        order += 1;
       });
     }
+  }
+
+  private nextSectionOrder(result: Map<string, TopicPageCurrentLink>, section: TopicPageCurrentSection): number {
+    return (
+      Math.max(
+        -1,
+        ...Array.from(result.values())
+          .filter((item) => item.section === section)
+          .map((item) => item.order),
+      ) + 1
+    );
   }
 
   private findFocusOnContainer(doc: Document): Element | null {
@@ -123,7 +142,9 @@ export class TopicPageSectionExtractorService {
   }
 
   private doormatDescription(link: Element): string {
-    return this.cleanText(link.closest('.col-lg-4, .col-md-6, li')?.querySelector('p')?.textContent);
+    const description = link.closest('.col-lg-4, .col-md-6, li')?.querySelector('p')?.cloneNode(true) as Element | undefined;
+    description?.querySelectorAll('.wb-fieldflow').forEach((fieldflow) => fieldflow.remove());
+    return this.cleanText(description?.textContent);
   }
 
   private featureDescription(link: Element): string {
