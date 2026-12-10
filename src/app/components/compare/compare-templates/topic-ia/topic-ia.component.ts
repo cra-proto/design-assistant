@@ -291,7 +291,8 @@ export class TopicIaComponent {
 
     for (const [url, current] of this.currentSections) {
       if (existingUrls.has(url)) continue;
-      const category = tree.find((node) => node.data?.sectionKey === current.section);
+      const targetSection = current.section === 'mostRequested' ? 'notSuggested' : current.section;
+      const category = tree.find((node) => node.data?.sectionKey === targetSection);
       if (!category) continue;
       category.children ??= [];
       category.children.push({

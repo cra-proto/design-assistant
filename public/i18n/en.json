@@ -589,7 +589,7 @@
 	"editPages.templates.topicIa.instructions.webPage": "After the draft is created, use the 'Web page' tab to review the generated page and accept or reject tracked changes. To generate or edit doormat text, select 'Doormats' under 'IA options', then select 'Send to GenAI'.",
 	"editPages.templates.topicIa.legend.label": "Colour legend",
 	"editPages.templates.topicIa.legend.moved": "Moved",
-	"editPages.templates.topicIa.legend.new": "New page",
+	"editPages.templates.topicIa.legend.new": "Added",
 	"editPages.templates.topicIa.legend.removed": "Removed",
 	"editPages.templates.topicIa.legend.unchanged": "Unchanged",
 	"editPages.templates.topicIa.level": "level",

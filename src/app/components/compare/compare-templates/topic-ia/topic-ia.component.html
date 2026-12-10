@@ -32,20 +32,44 @@
       </div>
     }
 
-    <div class="topic-ia-heading-row">
-      <h2>{{ 'editPages.templates.topicIa.suggestedStructure' | translate }}</h2>
-      <div [attr.aria-label]="'editPages.templates.topicIa.legend.label' | translate" class="topic-ia-legend" role="list">
-        <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-unchanged" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.unchanged' | translate }}</span>
-        <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-new" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.new' | translate }}</span>
-        <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-moved" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.moved' | translate }}</span>
-        <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-removed" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.removed' | translate }}</span>
-      </div>
-    </div>
+    <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
+    @if (iaResult.brokenLinks.length) {
+      <p-table [value]="iaResult.brokenLinks" size="small" stripedRows>
+        <ng-template #header>
+          <tr>
+            <th>{{ 'editPages.templates.topicIa.parentPage' | translate }}</th>
+            <th>{{ 'editPages.templates.topicIa.brokenLink' | translate }}</th>
+            <th>{{ 'editPages.templates.topicIa.status' | translate }}</th>
+          </tr>
+        </ng-template>
+        <ng-template #body let-link>
+          <tr>
+            <td>
+              <a [href]="link.parentUrl" rel="noopener noreferrer" target="_blank">{{ link.parentUrl }}</a>
+            </td>
+            <td>
+              <a [href]="link.url" rel="noopener noreferrer" target="_blank">{{ link.url }}</a>
+            </td>
+            <td>{{ link.status }}</td>
+          </tr>
+        </ng-template>
+      </p-table>
+    } @else {
+      <p>{{ 'editPages.templates.topicIa.noBrokenLinks' | translate }}</p>
+    }
+
+    <h2>{{ 'editPages.templates.topicIa.suggestedStructure' | translate }}</h2>
     <p>{{ 'editPages.templates.topicIa.suggestedDescription' | translate }}</p>
     @if (!iaResult.visitsLoaded) {
       <p-message [text]="'editPages.templates.topicIa.visitsUnavailable' | translate" severity="warn" />
     }
     <p class="flex align-items-center gap-2 text-color-secondary"><i class="pi pi-arrows-alt"></i>{{ 'editPages.templates.topicIa.dragInstructions' | translate }}</p>
+    <div [attr.aria-label]="'editPages.templates.topicIa.legend.label' | translate" class="topic-ia-legend" role="list">
+      <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-unchanged" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.unchanged' | translate }}</span>
+      <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-new" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.new' | translate }}</span>
+      <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-moved" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.moved' | translate }}</span>
+      <span role="listitem"><span class="topic-ia-legend-swatch topic-ia-legend-removed" aria-hidden="true"></span>{{ 'editPages.templates.topicIa.legend.removed' | translate }}</span>
+    </div>
     <p-tree
       [draggableNodes]="true"
       [droppableNodes]="true"
@@ -131,32 +155,6 @@
       />
       <p-button [disabled]="!sourceHtml()" [label]="'editPages.templates.topicIa.generate' | translate" [loading]="generating()" (onClick)="generateTopicPage()" icon="pi pi-file-edit" />
     </div>
-
-    <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
-    @if (iaResult.brokenLinks.length) {
-      <p-table [value]="iaResult.brokenLinks" size="small" stripedRows>
-        <ng-template #header>
-          <tr>
-            <th>{{ 'editPages.templates.topicIa.parentPage' | translate }}</th>
-            <th>{{ 'editPages.templates.topicIa.brokenLink' | translate }}</th>
-            <th>{{ 'editPages.templates.topicIa.status' | translate }}</th>
-          </tr>
-        </ng-template>
-        <ng-template #body let-link>
-          <tr>
-            <td>
-              <a [href]="link.parentUrl" rel="noopener noreferrer" target="_blank">{{ link.parentUrl }}</a>
-            </td>
-            <td>
-              <a [href]="link.url" rel="noopener noreferrer" target="_blank">{{ link.url }}</a>
-            </td>
-            <td>{{ link.status }}</td>
-          </tr>
-        </ng-template>
-      </p-table>
-    } @else {
-      <p>{{ 'editPages.templates.topicIa.noBrokenLinks' | translate }}</p>
-    }
 
     <h2>{{ 'editPages.templates.topicIa.detectedStructure' | translate }}</h2>
     @if (iaResult.tree.length) {
