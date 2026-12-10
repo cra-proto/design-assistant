@@ -391,7 +391,11 @@ export class DoormatAnalysisService {
       const importantIds = this.asArray(assessment['important_element_ids'])
         .map((value) => this.cleanString(value))
         .filter((id, index, ids) => !!id && ids.indexOf(id) === index);
-      const coveredIds = new Set(this.asArray(assessment['covered_element_ids']).map((value) => this.cleanString(value)).filter(Boolean));
+      const coveredIds = new Set(
+        this.asArray(assessment['covered_element_ids'])
+          .map((value) => this.cleanString(value))
+          .filter(Boolean),
+      );
       const checksByElementId = new Map(
         this.asArray(assessment['gap_relevance_checks'])
           .map((value) => this.asRecord(value))
@@ -400,7 +404,9 @@ export class DoormatAnalysisService {
           .filter(([id]) => !!id),
       );
       const derivedMissingIds = importantIds.filter((id) => !coveredIds.has(id) && this.passesContentGapRelevanceCheck(checksByElementId.get(id)));
-      const suppliedMissingIds = this.asArray(assessment['missing_important_element_ids']).map((value) => this.cleanString(value)).filter(Boolean);
+      const suppliedMissingIds = this.asArray(assessment['missing_important_element_ids'])
+        .map((value) => this.cleanString(value))
+        .filter(Boolean);
       if (derivedMissingIds.length === suppliedMissingIds.length && derivedMissingIds.every((id, index) => id === suppliedMissingIds[index])) continue;
       assessment['missing_important_element_ids'] = derivedMissingIds;
       changed = true;
@@ -702,11 +708,7 @@ export class DoormatAnalysisService {
       const parsedUrl = new URL(url);
       const hostname = parsedUrl.hostname.toLowerCase();
       const isVersionHost =
-        hostname === 'canada-preview.adobecqms.net' ||
-        hostname === 'cra-ut.isvcs.net' ||
-        hostname === 'cra-test-arc.canada.ca' ||
-        hostname === 'test.canada.ca' ||
-        hostname.endsWith('.github.io');
+        hostname === 'canada-preview.adobecqms.net' || hostname === 'cra-ut.isvcs.net' || hostname === 'cra-test-arc.canada.ca' || hostname === 'test.canada.ca' || hostname.endsWith('.github.io');
       if (!isVersionHost) return '';
 
       const rawPath = parsedUrl.pathname.replace(/^\/+/, '');

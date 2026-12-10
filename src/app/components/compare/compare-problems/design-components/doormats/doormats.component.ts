@@ -13,9 +13,9 @@ import { TableModule } from 'primeng/table';
 import { DoormatAnalysisService } from './doormat-analysis.service';
 import { DoormatService } from './doormat.service';
 
-import { SourceVersion } from '../../../../../common/data.model';
-
 import { DOORMAT_SEVERITY_RANK, DoormatFinding, DoormatGuidanceState, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
+
+import { SourceVersion } from '../../../../../common/data.model';
 
 interface DoormatReportSection {
   sectionIndex: number;
