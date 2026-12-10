@@ -86,7 +86,7 @@ export class CompareAiService {
       } else if (promptKey === 'Doormats') {
         let report = this.doormatAnalysis.getRetainedAnalysis(initialAfter.html, pagePath);
         if (!report?.isCurrent) {
-          await this.doormatAnalysis.analyze(initialAfter.html, pagePath, initialAfter.url, this.compareService.selectedModel(), true);
+          await this.doormatAnalysis.analyze(initialAfter.html, pagePath, initialAfter.url, this.compareService.selectedModel(), true, initialAfter.version);
           report = this.doormatAnalysis.getRetainedAnalysis(initialAfter.html, pagePath);
         }
         if (!report?.isCurrent) throw new Error('A current topic doormat issue report is required before rewriting.');
@@ -95,6 +95,7 @@ export class CompareAiService {
           issues: report.issues,
           preferredModel: this.compareService.selectedModel(),
           pageUrl: initialAfter.url,
+          sourceVersion: initialAfter.version,
           includeExamples: true,
         });
         response = rewriteResult.formattedHtml;

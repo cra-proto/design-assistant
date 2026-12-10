@@ -13,6 +13,8 @@ import { TableModule } from 'primeng/table';
 import { DoormatAnalysisService } from './doormat-analysis.service';
 import { DoormatService } from './doormat.service';
 
+import { SourceVersion } from '../../../../../common/data.model';
+
 import { DOORMAT_SEVERITY_RANK, DoormatFinding, DoormatGuidanceState, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
 
 interface DoormatReportSection {
@@ -39,6 +41,7 @@ export class DoormatsComponent {
   readonly analysisTrigger = input(0);
   readonly pagePath = input.required<string>();
   readonly pageUrl = input<string>();
+  readonly sourceVersion = input<SourceVersion>();
   readonly preferredModel = input<string>();
   readonly stateChange = output<DoormatGuidanceState>();
   readonly resultsCleared = output<void>();
@@ -134,7 +137,7 @@ export class DoormatsComponent {
     this.error.set(null);
     this.emitState();
     try {
-      const findings = await this.doormatAnalysisService.analyze(this.sourceHtml(), this.pagePath(), this.pageUrl(), this.preferredModel(), true);
+      const findings = await this.doormatAnalysisService.analyze(this.sourceHtml(), this.pagePath(), this.pageUrl(), this.preferredModel(), true, this.sourceVersion());
       if (!this.isFrench()) this.issues.set(findings);
       this.hasAnalysis.set(true);
       this.analysisCurrent.set(true);

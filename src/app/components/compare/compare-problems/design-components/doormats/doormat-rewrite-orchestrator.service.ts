@@ -8,7 +8,7 @@ import { DoormatTemplateNormalizerService } from './doormat-template-normalizer.
 import { MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE, MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE } from '../../../../../common/doormat-placeholder.config';
 import { DoormatSummary } from './doormat.config';
 
-import { DoormatIssueData } from '../../../../../common/data.model';
+import { DoormatIssueData, SourceVersion } from '../../../../../common/data.model';
 import { ChatMessage, PagePromptKey } from '../../../../../common/prompts/prompt.model';
 
 import { DoormatRewriteExamples } from '../../../../../common/prompts/doormat-rewrite.examples';
@@ -48,15 +48,22 @@ export class DoormatRewriteOrchestratorService {
   private readonly openRouter = inject(OpenRouterService);
   private readonly templateNormalizer = inject(DoormatTemplateNormalizerService);
 
-  async generateRecommendations(params: { html: string; issues: DoormatIssueData[]; preferredModel?: string; pageUrl?: string; includeExamples?: boolean }): Promise<DoormatRewriteResult> {
+  async generateRecommendations(params: {
+    html: string;
+    issues: DoormatIssueData[];
+    preferredModel?: string;
+    pageUrl?: string;
+    sourceVersion?: SourceVersion;
+    includeExamples?: boolean;
+  }): Promise<DoormatRewriteResult> {
     const normalized = this.templateNormalizer.normalizeLegacyDoormats(params.html);
     const sourceHtml = normalized.html;
-    const context = await this.analysis.buildRewriteContext(sourceHtml, params.pageUrl);
+    const context = await this.analysis.buildRewriteContext(sourceHtml, params.pageUrl, params.sourceVersion);
     if (!context?.summaries.length) throw new Error('No topic doormats were found in the current page.');
     if (!this.hasCurrentTemplate(sourceHtml)) throw new Error('The topic doormat markup could not be normalized for rewriting.');
 
     const selectedIssues = params.issues.filter((issue) => issue.include && issue.severity !== 'OK');
-    const featureTargets = await this.buildFeatureRewriteTargets(sourceHtml, params.pageUrl);
+    const featureTargets = await this.buildFeatureRewriteTargets(sourceHtml, params.pageUrl, params.sourceVersion);
     if (!selectedIssues.length && !featureTargets.length) throw new Error('No included topic doormat issues or missing feature descriptions are available to rewrite.');
 
     const redirectReplacements = this.getRedirectReplacements(selectedIssues, context.summaries);
@@ -347,7 +354,7 @@ export class DoormatRewriteOrchestratorService {
     return this.serializeLikeInput(html, doc);
   }
 
-  private async buildFeatureRewriteTargets(html: string, pageUrl?: string): Promise<FeatureRewriteTarget[]> {
+  private async buildFeatureRewriteTargets(html: string, pageUrl?: string, sourceVersion?: SourceVersion): Promise<FeatureRewriteTarget[]> {
     const doc = this.parse(html);
     const links = Array.from(doc.body.querySelectorAll<HTMLElement>(`.gc-features p[${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE}"]`))
       .map((description) => this.featureLinkForDescription(description))
@@ -356,7 +363,7 @@ export class DoormatRewriteOrchestratorService {
       links.map(async (link) => ({
         href: link.getAttribute('href') ?? '',
         linkText: this.cleanText(link.textContent),
-        destination: await this.analysis.buildDestinationRewriteContext(link.getAttribute('href') ?? '', pageUrl),
+        destination: await this.analysis.buildDestinationRewriteContext(link.getAttribute('href') ?? '', pageUrl, sourceVersion),
       })),
     );
   }

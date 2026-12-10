@@ -49,6 +49,7 @@ export class DesignComponentsComponent {
   readonly afterContent = input<htmlProcessingResult>();
 
   protected readonly sourceHtml = computed(() => (this.afterContent() ?? this.beforeContent())?.html ?? '');
+  protected readonly sourceVersion = computed(() => (this.afterContent() ?? this.beforeContent())?.version);
   protected readonly destinationBaseUrl = computed(() => {
     const pagePath = this.compareService.selectedPage();
     return pagePath ? generateUrl(pagePath, 'live') : '';

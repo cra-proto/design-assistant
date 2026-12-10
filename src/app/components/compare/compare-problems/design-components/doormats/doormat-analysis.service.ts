@@ -8,17 +8,18 @@ import { firstValueFrom } from 'rxjs';
 import { OpenRouterService } from '../../../../../services/ai/openrouter.service';
 import { UpdService } from '../../../../../services/data-sources/upd.service';
 import { FetchService } from '../../../../../services/fetch.service';
+import { ProjectCacheService } from '../../../../../services/project-cache.service';
 import { ProjectStateService } from '../../../../../services/project-state.service';
 import { DoormatService } from './doormat.service';
 
 import { hashString } from '../../../../../utilities/html/hash.util';
 import { extractIntroductionParagraphs } from '../../../../../utilities/html/introduction.util';
-import { generatePath } from '../../../../../utilities/html/link.util';
+import { generatePath, generateUrl } from '../../../../../utilities/html/link.util';
 
 import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.config';
 import { DoormatAnalysis, DoormatFinding, DoormatSeverity, DoormatSummary, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
 
-import { DoormatIssuesReport, DoormatIssueTranslationData } from '../../../../../common/data.model';
+import { DoormatIssuesReport, DoormatIssueTranslationData, SourceVersion } from '../../../../../common/data.model';
 import { ChatMessage, ProblemPromptKey } from '../../../../../common/prompts/prompt.model';
 
 import { ProblemPrompts } from '../../../../../common/prompts/problems.prompts';
@@ -124,6 +125,7 @@ export class DoormatAnalysisService {
   private readonly http = inject(HttpClient);
   private readonly openRouter = inject(OpenRouterService);
   private readonly fetchService = inject(FetchService);
+  private readonly projectCache = inject(ProjectCacheService);
   private readonly projectState = inject(ProjectStateService);
   private readonly updService = inject(UpdService);
   private readonly doormatService = inject(DoormatService);
@@ -203,7 +205,7 @@ export class DoormatAnalysisService {
     /\b(?:ferme|fermee|archive|expire|termine|terminee|fin|remplace|remplacee|anciennement|plus disponible|n est plus disponible|ne sont plus disponibles|temporaire|provisoire|dernier versement|plus aucun versement|autres versements|nouveau|nouvelle|mis a jour|mise a jour)\b/,
   ];
 
-  async analyze(sourceHtml: string, pagePath: string, pageUrl?: string, preferredModel?: string, force = false): Promise<DoormatFinding[]> {
+  async analyze(sourceHtml: string, pagePath: string, pageUrl?: string, preferredModel?: string, force = false, sourceVersion?: SourceVersion): Promise<DoormatFinding[]> {
     if (!force) {
       const cached = this.getRetainedAnalysis(sourceHtml, pagePath);
       if (cached) return this.cloneFindings(cached.issues);
@@ -221,12 +223,13 @@ export class DoormatAnalysisService {
       return report.issues;
     }
 
-    await this.enrichOppositeLanguageLengths(localAnalysis, sourceHtml, pagePath, pageUrl);
+    await this.enrichOppositeLanguageLengths(localAnalysis, sourceHtml, pagePath, pageUrl, sourceVersion);
     const sourceDocument = this.doormatService.parseHtmlDocument(sourceHtml);
     localAnalysis.findings = this.doormatService.findDeterministicIssues(localAnalysis.summaries, sourceDocument ?? undefined, localAnalysis.language);
 
     const assets = await this.loadAssets();
-    const payload = await this.buildPayload(localAnalysis, pageUrl);
+    const payload = await this.buildPayload(localAnalysis, pageUrl, false, sourceVersion);
+    const liveMetadataPayload = sourceVersion && sourceVersion !== 'live' ? await this.buildPayload(localAnalysis, pageUrl) : payload;
     const prompt = ProblemPrompts[ProblemPromptKey.DoormatIssues];
     const systemPrompt = [
       this.stripPromptFrontmatter(prompt.task),
@@ -244,11 +247,11 @@ export class DoormatAnalysisService {
     if (!responseText) {
       const fallbackFindings = await this.applyDestinationMetadata(
         this.suppressGeneratedPlaceholderContentGaps(
-          this.mergeFindings(localAnalysis.findings, [...this.buildTransportFindings(localAnalysis, payload), ...this.buildIaFindings(localAnalysis, sourceHtml, pagePath, pageUrl)]),
+          this.mergeFindings(localAnalysis.findings, [...this.buildTransportFindings(localAnalysis, liveMetadataPayload), ...this.buildIaFindings(localAnalysis, sourceHtml, pagePath, pageUrl)]),
           localAnalysis.summaries,
         ),
         localAnalysis,
-        payload,
+        liveMetadataPayload,
         pagePath,
         pageUrl,
       );
@@ -267,7 +270,7 @@ export class DoormatAnalysisService {
     );
     const modelFindings = this.parseModelFindings(responseText, localAnalysis, assets.taxonomy, payload, contentGapIndexes);
     const localContextFindings = [
-      ...this.buildTransportFindings(localAnalysis, payload),
+      ...this.buildTransportFindings(localAnalysis, liveMetadataPayload),
       ...this.buildIaFindings(localAnalysis, sourceHtml, pagePath, pageUrl),
       ...this.buildLinkStyleFindings(responseText, localAnalysis),
       ...destinationAssessmentFindings,
@@ -275,7 +278,7 @@ export class DoormatAnalysisService {
     const findings = await this.applyDestinationMetadata(
       this.suppressGeneratedPlaceholderContentGaps(this.mergeFindings([...localAnalysis.findings, ...localContextFindings], modelFindings), localAnalysis.summaries),
       localAnalysis,
-      payload,
+      liveMetadataPayload,
       pagePath,
       pageUrl,
     );
@@ -425,10 +428,10 @@ export class DoormatAnalysisService {
     return this.cloneFindings(report.issues.filter((issue) => issue.include && issue.severity !== 'OK'));
   }
 
-  async buildRewriteContext(sourceHtml: string, pageUrl?: string): Promise<DoormatRewriteContext | null> {
+  async buildRewriteContext(sourceHtml: string, pageUrl?: string, sourceVersion?: SourceVersion): Promise<DoormatRewriteContext | null> {
     const analysis = this.doormatService.analyze(sourceHtml);
     if (!analysis?.summaries.length) return null;
-    const payload = await this.buildPayload(analysis, pageUrl, true);
+    const payload = await this.buildPayload(analysis, pageUrl, true, sourceVersion);
     const doormats = Array.isArray(payload['doormats']) ? payload['doormats'].filter((item): item is Record<string, unknown> => !!item && typeof item === 'object' && !Array.isArray(item)) : [];
     return {
       language: analysis.language,
@@ -437,15 +440,9 @@ export class DoormatAnalysisService {
     };
   }
 
-  async buildDestinationRewriteContext(href: string, pageUrl?: string): Promise<Record<string, unknown> | null> {
-    const resolvedUrl = this.resolveDestinationUrl(href, pageUrl);
-    if (!resolvedUrl) return null;
-    let contextPromise = this.destinationContextCache.get(resolvedUrl);
-    if (!contextPromise) {
-      contextPromise = this.fetchDestinationContext(resolvedUrl);
-      this.destinationContextCache.set(resolvedUrl, contextPromise);
-    }
-    return { ...(await contextPromise) };
+  async buildDestinationRewriteContext(href: string, pageUrl?: string, sourceVersion?: SourceVersion): Promise<Record<string, unknown> | null> {
+    const context = await this.getDestinationContext(href, pageUrl, sourceVersion);
+    return context ? { ...context } : null;
   }
 
   getFrenchTranslationStatus(pagePath: string): DoormatFrenchTranslationStatus {
@@ -582,10 +579,9 @@ export class DoormatAnalysisService {
     ].join('\n');
   }
 
-  private async buildPayload(analysis: DoormatAnalysis, pageUrl?: string, includeRichDestinationContext = false): Promise<Record<string, unknown>> {
+  private async buildPayload(analysis: DoormatAnalysis, pageUrl?: string, includeRichDestinationContext = false, sourceVersion?: SourceVersion): Promise<Record<string, unknown>> {
     const doormats = await Promise.all(
       analysis.summaries.map(async (summary) => {
-        const resolvedUrl = this.resolveDestinationUrl(summary.href, pageUrl);
         let destinationContext: DestinationContext = {
           status: 'failed',
           pageType: 'content',
@@ -599,14 +595,7 @@ export class DoormatAnalysisService {
           mainHtmlTruncated: false,
           elements: [],
         };
-        if (resolvedUrl) {
-          let contextPromise = this.destinationContextCache.get(resolvedUrl);
-          if (!contextPromise) {
-            contextPromise = this.fetchDestinationContext(resolvedUrl);
-            this.destinationContextCache.set(resolvedUrl, contextPromise);
-          }
-          destinationContext = await contextPromise;
-        }
+        destinationContext = (await this.getDestinationContext(summary.href, pageUrl, sourceVersion)) ?? destinationContext;
         return {
           doormatIndex: summary.index,
           sectionIndex: summary.sectionIndex,
@@ -657,6 +646,101 @@ export class DoormatAnalysisService {
     };
   }
 
+  private async getDestinationContext(href: string, pageUrl?: string, sourceVersion?: SourceVersion): Promise<DestinationContext | null> {
+    const resolvedUrl = this.resolveDestinationUrl(href, pageUrl);
+    if (!resolvedUrl) return null;
+
+    const projectPath = this.getProjectDestinationPath(resolvedUrl);
+    if (sourceVersion && sourceVersion !== 'live' && projectPath) {
+      const project = this.projectState.getProject();
+      const versionUrl = generateUrl(projectPath, sourceVersion, project.github.owner, project.github.repo);
+      const cachedVersionContext = this.getCachedDestinationContext(versionUrl);
+      if (cachedVersionContext) return cachedVersionContext;
+
+      if (sourceVersion === 'protoGH' || sourceVersion === 'baseGH') {
+        const versionContext = await this.getFetchedDestinationContext(versionUrl);
+        if (versionContext.status !== 'failed' && (!versionContext.httpStatus || versionContext.httpStatus < 400)) return versionContext;
+      }
+    }
+
+    const livePath = projectPath || this.getLiveDestinationPath(resolvedUrl);
+    const liveUrl = livePath ? generateUrl(livePath, 'live') : resolvedUrl;
+    return this.getCachedDestinationContext(liveUrl) ?? this.getFetchedDestinationContext(liveUrl);
+  }
+
+  private getLiveDestinationPath(url: string): string {
+    try {
+      const parsedUrl = new URL(url);
+      const hostname = parsedUrl.hostname.toLowerCase();
+      const isVersionHost =
+        hostname === 'canada-preview.adobecqms.net' ||
+        hostname === 'cra-ut.isvcs.net' ||
+        hostname === 'cra-test-arc.canada.ca' ||
+        hostname === 'test.canada.ca' ||
+        hostname.endsWith('.github.io');
+      if (!isVersionHost) return '';
+
+      const rawPath = parsedUrl.pathname.replace(/^\/+/, '');
+      const candidates = new Set<string>([rawPath]);
+      const repo = this.projectState.getProject().github.repo?.trim();
+      if (repo) {
+        for (const prefix of [`${repo}/`, `${repo}-baseline/`, `test/aida/${repo}/`, `test/aida/${repo}-baseline/`]) {
+          if (rawPath.startsWith(prefix)) candidates.add(rawPath.slice(prefix.length));
+        }
+      }
+      return [...candidates].find((path) => /^(?:en|fr)\//.test(path)) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  private getProjectDestinationPath(url: string): string {
+    try {
+      const parsedUrl = new URL(url);
+      const hostname = parsedUrl.hostname.toLowerCase();
+      const isKnownPageHost =
+        hostname === 'www.canada.ca' ||
+        hostname === 'canada.ca' ||
+        hostname === 'canada-preview.adobecqms.net' ||
+        hostname === 'cra-ut.isvcs.net' ||
+        hostname === 'cra-test-arc.canada.ca' ||
+        hostname === 'test.canada.ca' ||
+        hostname.endsWith('.github.io');
+      if (!isKnownPageHost) return '';
+      const project = this.projectState.getProject();
+      const rawPath = parsedUrl.pathname.replace(/^\/+/, '');
+      const candidates = new Set<string>([generatePath(url), rawPath]);
+      const repo = project.github.repo?.trim();
+      if (repo) {
+        for (const prefix of [`${repo}/`, `${repo}-baseline/`, `test/aida/${repo}/`, `test/aida/${repo}-baseline/`]) {
+          if (rawPath.startsWith(prefix)) candidates.add(rawPath.slice(prefix.length));
+        }
+      }
+      for (const path of candidates) {
+        if (path && this.projectState.getBothPaths(path)) return path;
+      }
+      return '';
+    } catch {
+      return '';
+    }
+  }
+
+  private getCachedDestinationContext(url: string): DestinationContext | null {
+    const cached = this.projectCache.getCachedHtml(url);
+    if (!cached?.html) return null;
+    const doc = this.doormatService.parseHtmlDocument(cached.html);
+    return doc ? this.buildDestinationContext(doc, url, url, 200) : null;
+  }
+
+  private getFetchedDestinationContext(url: string): Promise<DestinationContext> {
+    let contextPromise = this.destinationContextCache.get(url);
+    if (!contextPromise) {
+      contextPromise = this.fetchDestinationContext(url);
+      this.destinationContextCache.set(url, contextPromise);
+    }
+    return contextPromise;
+  }
+
   private async fetchDestinationContext(url: string): Promise<DestinationContext> {
     try {
       const hostname = new URL(url).hostname.toLowerCase();
@@ -674,54 +758,7 @@ export class DoormatAnalysisService {
       } else {
         response = await this.fetchService.fetchContentAndStatus(url, 'both', 1, 'none', true);
       }
-      const doc = response.doc;
-      const main = doc.querySelector<HTMLElement>('main');
-      const pageTitle = this.cleanText(doc.querySelector('title')?.textContent).replace(/\s*-\s*Canada\.ca\s*$/i, '');
-      const pageHeading = this.cleanText((main ?? doc).querySelector('h1')?.textContent);
-      const breadcrumbParentLink = Array.from(doc.querySelectorAll<HTMLAnchorElement>('.breadcrumb a[href]')).at(-1);
-      const breadcrumbParentUrl = breadcrumbParentLink ? (this.resolveDestinationUrl(breadcrumbParentLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined) : undefined;
-      const destinationLanguage = response.finalUrl.includes('/fr/') ? 'fr' : response.finalUrl.includes('/en/') ? 'en' : null;
-      const oppositeLanguage = destinationLanguage === 'fr' ? 'en' : destinationLanguage === 'en' ? 'fr' : null;
-      const alternateLanguageLink = oppositeLanguage ? doc.querySelector<HTMLLinkElement>(`link[rel="alternate"][hreflang^="${oppositeLanguage}"]`) : null;
-      const alternateLanguageUrl = alternateLanguageLink ? (this.resolveDestinationUrl(alternateLanguageLink.getAttribute('href') ?? '', response.finalUrl) ?? undefined) : undefined;
-      const destinationDoormats = this.doormatService.extractSummaries(doc);
-      const navigationItems = destinationDoormats.length
-        ? destinationDoormats.map((summary) => ({
-            linkText: summary.linkText,
-            description: summary.description,
-            sectionTitle: summary.sectionTitle,
-            source: 'topic-doormat' as const,
-          }))
-        : this.extractSubwayNavigationItems(doc);
-      const pageType: DestinationContext['pageType'] = destinationDoormats.length ? 'topic' : navigationItems.length ? 'subway' : 'content';
-      const sectionHeadingElements = main ? Array.from(main.querySelectorAll<HTMLElement>('h2')) : [];
-      const heading = (main ?? doc).querySelector<HTMLElement>('h1');
-      const introParagraphs = extractIntroductionParagraphs(doc)
-        .map((paragraph) => this.cleanText(paragraph.textContent))
-        .filter(Boolean);
-      const sectionHeadings = sectionHeadingElements.map((sectionHeading) => this.cleanText(sectionHeading.textContent)).filter(Boolean);
-      const labelEvidence = this.extractDestinationLabelEvidence(doc, main, heading, introParagraphs);
-      const mainHtml = this.extractDestinationMainHtml(main);
-      const elements = this.buildDestinationContextElements(navigationItems, introParagraphs, sectionHeadings);
-
-      return {
-        status: navigationItems.length || introParagraphs.length || sectionHeadings.length ? 'available' : 'insufficient',
-        requestedUrl: url,
-        finalUrl: response.finalUrl,
-        httpStatus: response.status,
-        breadcrumbParentUrl,
-        alternateLanguageUrl,
-        pageType,
-        pageTitle,
-        pageHeading,
-        introParagraphs,
-        sectionHeadings,
-        navigationItems,
-        labelEvidence,
-        mainHtml: mainHtml.html,
-        mainHtmlTruncated: mainHtml.truncated,
-        elements,
-      };
+      return this.buildDestinationContext(response.doc, url, response.finalUrl, response.status);
     } catch {
       return {
         status: 'failed',
@@ -738,6 +775,56 @@ export class DoormatAnalysisService {
         elements: [],
       };
     }
+  }
+
+  private buildDestinationContext(doc: Document, requestedUrl: string, finalUrl: string, httpStatus: number): DestinationContext {
+    const main = doc.querySelector<HTMLElement>('main');
+    const pageTitle = this.cleanText(doc.querySelector('title')?.textContent).replace(/\s*-\s*Canada\.ca\s*$/i, '');
+    const pageHeading = this.cleanText((main ?? doc).querySelector('h1')?.textContent);
+    const breadcrumbParentLink = Array.from(doc.querySelectorAll<HTMLAnchorElement>('.breadcrumb a[href]')).at(-1);
+    const breadcrumbParentUrl = breadcrumbParentLink ? (this.resolveDestinationUrl(breadcrumbParentLink.getAttribute('href') ?? '', finalUrl) ?? undefined) : undefined;
+    const destinationLanguage = finalUrl.includes('/fr/') ? 'fr' : finalUrl.includes('/en/') ? 'en' : null;
+    const oppositeLanguage = destinationLanguage === 'fr' ? 'en' : destinationLanguage === 'en' ? 'fr' : null;
+    const alternateLanguageLink = oppositeLanguage ? doc.querySelector<HTMLLinkElement>(`link[rel="alternate"][hreflang^="${oppositeLanguage}"]`) : null;
+    const alternateLanguageUrl = alternateLanguageLink ? (this.resolveDestinationUrl(alternateLanguageLink.getAttribute('href') ?? '', finalUrl) ?? undefined) : undefined;
+    const destinationDoormats = this.doormatService.extractSummaries(doc);
+    const navigationItems = destinationDoormats.length
+      ? destinationDoormats.map((summary) => ({
+          linkText: summary.linkText,
+          description: summary.description,
+          sectionTitle: summary.sectionTitle,
+          source: 'topic-doormat' as const,
+        }))
+      : this.extractSubwayNavigationItems(doc);
+    const pageType: DestinationContext['pageType'] = destinationDoormats.length ? 'topic' : navigationItems.length ? 'subway' : 'content';
+    const sectionHeadingElements = main ? Array.from(main.querySelectorAll<HTMLElement>('h2')) : [];
+    const heading = (main ?? doc).querySelector<HTMLElement>('h1');
+    const introParagraphs = extractIntroductionParagraphs(doc)
+      .map((paragraph) => this.cleanText(paragraph.textContent))
+      .filter(Boolean);
+    const sectionHeadings = sectionHeadingElements.map((sectionHeading) => this.cleanText(sectionHeading.textContent)).filter(Boolean);
+    const labelEvidence = this.extractDestinationLabelEvidence(doc, main, heading, introParagraphs);
+    const mainHtml = this.extractDestinationMainHtml(main);
+    const elements = this.buildDestinationContextElements(navigationItems, introParagraphs, sectionHeadings);
+
+    return {
+      status: navigationItems.length || introParagraphs.length || sectionHeadings.length ? 'available' : 'insufficient',
+      requestedUrl,
+      finalUrl,
+      httpStatus,
+      breadcrumbParentUrl,
+      alternateLanguageUrl,
+      pageType,
+      pageTitle,
+      pageHeading,
+      introParagraphs,
+      sectionHeadings,
+      navigationItems,
+      labelEvidence,
+      mainHtml: mainHtml.html,
+      mainHtmlTruncated: mainHtml.truncated,
+      elements,
+    };
   }
 
   private toIssueDestinationContext(context: DestinationContext, summary: DoormatSummary): Record<string, unknown> {
@@ -866,18 +953,35 @@ export class DoormatAnalysisService {
     return html.length <= DESTINATION_MAIN_HTML_CHARACTER_LIMIT ? { html, truncated: false } : { html: html.slice(0, DESTINATION_MAIN_HTML_CHARACTER_LIMIT), truncated: true };
   }
 
-  private async enrichOppositeLanguageLengths(analysis: DoormatAnalysis, sourceHtml: string, pagePath: string, pageUrl?: string): Promise<void> {
+  private async enrichOppositeLanguageLengths(analysis: DoormatAnalysis, sourceHtml: string, pagePath: string, pageUrl?: string, sourceVersion?: SourceVersion): Promise<void> {
     const sourceDocument = this.doormatService.parseHtmlDocument(sourceHtml);
     const oppositeLanguage = analysis.language === 'fr' ? 'en' : 'fr';
     const metadataAlternate = sourceDocument?.querySelector<HTMLLinkElement>(`link[rel="alternate"][hreflang^="${oppositeLanguage}"]`)?.getAttribute('href') ?? '';
     const pairedPath = this.projectState.getBothPaths(pagePath)?.[oppositeLanguage] ?? '';
     const languageSwapUrl = pageUrl?.includes('/en/') ? pageUrl.replace('/en/', '/fr/') : pageUrl?.includes('/fr/') ? pageUrl.replace('/fr/', '/en/') : '';
     const pairedUrl = this.resolveProjectPageUrl(pairedPath, pageUrl);
-    const alternateUrl = this.resolveDestinationUrl(metadataAlternate || pairedUrl || languageSwapUrl, pageUrl);
-    if (!alternateUrl) return;
+    let alternateUrl = '';
+    let oppositeDocument: Document | null = null;
 
     try {
-      const oppositeDocument = await this.fetchService.fetchContent(alternateUrl, 'both', 1, 'none', true);
+      if (sourceVersion && sourceVersion !== 'live') {
+        if (!pairedPath) return;
+        const project = this.projectState.getProject();
+        alternateUrl = generateUrl(pairedPath, sourceVersion, project.github.owner, project.github.repo);
+        const cached = this.projectCache.getCachedHtml(alternateUrl);
+        oppositeDocument = cached?.html ? this.doormatService.parseHtmlDocument(cached.html) : null;
+        if (!oppositeDocument && (sourceVersion === 'protoGH' || sourceVersion === 'baseGH')) {
+          oppositeDocument = await this.fetchService.fetchContent(alternateUrl, 'both', 1, 'none', true);
+        }
+        if (!oppositeDocument) return;
+      } else {
+        alternateUrl = this.resolveDestinationUrl(metadataAlternate || pairedUrl || languageSwapUrl, pageUrl) ?? '';
+        if (!alternateUrl) return;
+        const cached = this.projectCache.getCachedHtml(alternateUrl);
+        oppositeDocument = cached?.html ? this.doormatService.parseHtmlDocument(cached.html) : null;
+        oppositeDocument ??= await this.fetchService.fetchContent(alternateUrl, 'both', 1, 'none', true);
+      }
+
       const oppositeSummaries = this.doormatService.extractSummaries(oppositeDocument);
       if (!oppositeSummaries.length) return;
       const oppositeByDestination = new Map(
