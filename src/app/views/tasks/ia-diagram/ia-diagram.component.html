@@ -55,7 +55,7 @@
                   [href]="projectCache.selectedLang() === 'en' ? `https://www.canada.ca/${node.data.path.en}` : `https://www.canada.ca/${node.data.path.fr}`"
                   [innerHTML]="getH1Display(node)"
                   (click)="$event.preventDefault()"
-                  class="no-underline text-primary"
+                  class="no-underline link-inherit"
                   target="_blank"
                 >
                 </a>
