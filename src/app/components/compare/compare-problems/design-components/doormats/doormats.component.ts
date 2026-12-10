@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -36,6 +36,7 @@ export class DoormatsComponent {
   private readonly doormatService = inject(DoormatService);
   private readonly doormatAnalysisService = inject(DoormatAnalysisService);
   private readonly translate = inject(TranslateService);
+  private readonly destroyRef = inject(DestroyRef);
 
   readonly sourceHtml = input('');
   readonly analysisTrigger = input(0);
@@ -258,6 +259,7 @@ export class DoormatsComponent {
   }
 
   private emitState(): void {
+    if (this.destroyRef.destroyed) return;
     this.stateChange.emit({
       findings: this.findings(),
       loading: this.displayLoading(),

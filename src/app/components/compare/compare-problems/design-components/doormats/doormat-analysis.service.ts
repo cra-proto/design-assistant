@@ -376,7 +376,36 @@ export class DoormatAnalysisService {
   private async prepareSectionResponse(responseText: string, sectionIndex: number, summaries: DoormatSummary[], taxonomy: DoormatTaxonomy, preferredModel?: string): Promise<string> {
     let prepared = this.sanitizeLocallyOwnedIssues(responseText, taxonomy);
     prepared = this.normalizeSectionIssueIndexes(prepared, sectionIndex);
-    return this.repairIncompleteIssueFields(prepared, summaries, taxonomy, preferredModel);
+    prepared = await this.repairIncompleteIssueFields(prepared, summaries, taxonomy, preferredModel);
+    return this.normalizeContentGapDerivedFields(prepared);
+  }
+
+  private normalizeContentGapDerivedFields(responseText: string): string {
+    const root = this.asRecord(this.parseJson(responseText));
+    if (!root || !Array.isArray(root['doormats'])) return responseText;
+    let changed = false;
+    for (const rawDoormat of root['doormats']) {
+      const doormat = this.asRecord(rawDoormat);
+      const assessment = this.asRecord(doormat?.['destination_content_assessment']);
+      if (!assessment || !Array.isArray(assessment['important_element_ids']) || !Array.isArray(assessment['covered_element_ids']) || !Array.isArray(assessment['gap_relevance_checks'])) continue;
+      const importantIds = this.asArray(assessment['important_element_ids'])
+        .map((value) => this.cleanString(value))
+        .filter((id, index, ids) => !!id && ids.indexOf(id) === index);
+      const coveredIds = new Set(this.asArray(assessment['covered_element_ids']).map((value) => this.cleanString(value)).filter(Boolean));
+      const checksByElementId = new Map(
+        this.asArray(assessment['gap_relevance_checks'])
+          .map((value) => this.asRecord(value))
+          .filter((value): value is Record<string, unknown> => value !== null)
+          .map((check) => [this.cleanString(check['element_id']), check] as const)
+          .filter(([id]) => !!id),
+      );
+      const derivedMissingIds = importantIds.filter((id) => !coveredIds.has(id) && this.passesContentGapRelevanceCheck(checksByElementId.get(id)));
+      const suppliedMissingIds = this.asArray(assessment['missing_important_element_ids']).map((value) => this.cleanString(value)).filter(Boolean);
+      if (derivedMissingIds.length === suppliedMissingIds.length && derivedMissingIds.every((id, index) => id === suppliedMissingIds[index])) continue;
+      assessment['missing_important_element_ids'] = derivedMissingIds;
+      changed = true;
+    }
+    return changed ? JSON.stringify(root) : responseText;
   }
 
   private normalizeSectionIssueIndexes(responseText: string, sectionIndex: number): string {
