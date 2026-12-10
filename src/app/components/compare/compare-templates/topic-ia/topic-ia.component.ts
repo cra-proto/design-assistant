@@ -248,6 +248,15 @@ export class TopicIaComponent {
     }
   }
 
+  protected clearResults(): void {
+    const path = this.pagePath();
+    if (!path || this.loading() || this.generating()) return;
+    this.projectState.clearTopicPagePlan(path);
+    this.error.set(false);
+    this.progress.set(0);
+    this.loadSavedPlan(path);
+  }
+
   protected updateIncludeHeroImage(value: boolean): void {
     this.includeHeroImage.set(value);
     this.saveTopicPagePlan();

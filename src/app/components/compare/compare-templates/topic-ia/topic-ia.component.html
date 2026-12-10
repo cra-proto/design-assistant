@@ -122,6 +122,13 @@
         <p-checkbox [binary]="true" [ngModel]="includeHeroImage()" (ngModelChange)="updateIncludeHeroImage($event)" inputId="topic-ia-include-hero-image" />
         <label for="topic-ia-include-hero-image">{{ 'editPages.templates.topicIa.includeTopBannerImage' | translate }}</label>
       </div>
+      <p-button
+        [disabled]="loading() || generating()"
+        [label]="'problems.clearResults' | translate"
+        (onClick)="clearResults()"
+        icon="pi pi-trash"
+        severity="secondary"
+      />
       <p-button [disabled]="!sourceHtml()" [label]="'editPages.templates.topicIa.generate' | translate" [loading]="generating()" (onClick)="generateTopicPage()" icon="pi pi-file-edit" />
     </div>
 
