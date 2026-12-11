@@ -15,6 +15,11 @@ import { TOPIC_PAGE_SECTION_LIMITS } from '../common/topic-page.config';
 
 import { TopicPagePlan, TopicPagePlanItem, TopicPagePlanSectionKey } from '../common/data.model';
 
+interface TopicPageImage {
+  src: string;
+  alt: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class TopicPageGeneratorService {
   private readonly translate = inject(TranslateService);
@@ -43,7 +48,7 @@ export class TopicPageGeneratorService {
     const allowSocial = this.isHighLevelTopicPage(plan);
     const allowContributor = this.shouldIncludeContributor(plan);
     const inlineSocial = featureItems.length === 2 && allowSocial && !allowContributor;
-    const features = this.featuresHtml(featureItems, language, source, inlineSocial);
+    const features = this.featuresHtml(featureItems, language, source, inlineSocial, plan.rootUrl);
     const footer = this.topicFooterHtml(language, allowContributor, allowSocial && !inlineSocial);
     const hasAlerts = !!alerts.trim();
     const showHeroImage = plan.includeHeroImage !== false && !hasAlerts;
@@ -59,7 +64,7 @@ export class TopicPageGeneratorService {
       this.indent(intro, 8),
       '      </div>',
       '    </div>',
-      showHeroImage ? this.indent(this.heroImageHtml(), 4) : '',
+      showHeroImage ? this.indent(this.heroImageHtml(source), 4) : '',
       '  </div>',
       '</div>',
       mostRequested,
@@ -137,9 +142,9 @@ export class TopicPageGeneratorService {
     ].join('\n');
   }
 
-  private featuresHtml(items: TopicPagePlanItem[], language: 'en' | 'fr', source: Document, inlineSocial: boolean): string {
+  private featuresHtml(items: TopicPagePlanItem[], language: 'en' | 'fr', source: Document, inlineSocial: boolean, baseUrl: string): string {
     if (!items.length) return '';
-    const imageByUrl = this.featureImageMap(source);
+    const imageByUrl = this.featureImageMap(source, baseUrl);
     if (items.length === 1) {
       return [
         '<div class="container">',
@@ -205,7 +210,7 @@ export class TopicPageGeneratorService {
     return fieldflows;
   }
 
-  private featureCardItem(item: TopicPagePlanItem, imageByUrl: Map<string, string>): string {
+  private featureCardItem(item: TopicPagePlanItem, imageByUrl: Map<string, TopicPageImage>): string {
     return [
       '<div class="col-lg-4 col-sm-6">',
       '  <div class="well well-sm eqht-trgt">',
@@ -217,7 +222,7 @@ export class TopicPageGeneratorService {
     ].join('\n');
   }
 
-  private singleFeatureItem(item: TopicPagePlanItem, imageByUrl: Map<string, string>): string {
+  private singleFeatureItem(item: TopicPagePlanItem, imageByUrl: Map<string, TopicPageImage>): string {
     return [
       '<div class="col-sm-6">',
       `  ${this.featureImageHtml(item, imageByUrl, true)}`,
@@ -237,24 +242,52 @@ export class TopicPageGeneratorService {
     )}</p>`;
   }
 
-  private featureImageHtml(item: TopicPagePlanItem, imageByUrl: Map<string, string>, thumbnail: boolean): string {
-    const source = imageByUrl.get(this.normalizeUrl(item.url)) || 'https://dummyimage.com/360x203/000000/FFFFFF.png';
-    return `<img src="${this.escapeAttribute(source)}" alt=""${thumbnail ? ' class="thumbnail"' : ''}>`;
+  private featureImageHtml(item: TopicPagePlanItem, imageByUrl: Map<string, TopicPageImage>, thumbnail: boolean): string {
+    const existingImage = imageByUrl.get(this.normalizeUrl(item.url));
+    const image = existingImage ?? { src: 'https://dummyimage.com/360x203/000000/FFFFFF.png', alt: '' };
+    return `<img src="${this.escapeAttribute(image.src)}" alt="${this.escapeAttribute(image.alt)}"${thumbnail ? ' class="thumbnail"' : ''}>`;
   }
 
-  private featureImageMap(source: Document): Map<string, string> {
-    const images = new Map<string, string>();
-    source.querySelectorAll<HTMLAnchorElement>('.gc-features a[href]').forEach((link) => {
-      const image = link.closest<HTMLElement>('.well, .row, div')?.querySelector<HTMLImageElement>('img[src]');
+  private featureImageMap(source: Document, baseUrl: string): Map<string, TopicPageImage> {
+    const images = new Map<string, TopicPageImage>();
+    const features = this.findFeaturesContainer(source);
+    if (!features) return images;
+
+    features.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((link) => {
+      const container = link.closest<HTMLElement>('div');
+      const image = container?.querySelector<HTMLImageElement>('img[src]') ?? link.closest<HTMLElement>('section')?.querySelector<HTMLImageElement>('img[src]');
       const href = link.getAttribute('href');
       const src = image?.getAttribute('src');
-      if (href && src) images.set(this.normalizeUrl(href), src);
+      if (!href || !image || !src) return;
+      try {
+        images.set(this.normalizeUrl(new URL(href, baseUrl).href), { src, alt: image.getAttribute('alt') ?? '' });
+      } catch {
+        // Ignore malformed source links.
+      }
     });
     return images;
   }
 
-  private heroImageHtml(): string {
-    return ['<div class="col-md-6 hidden-sm hidden-xs">', '  <img src="https://dummyimage.com/520x200/000000/FFFFFF.png" alt="" class="img-responsive pull-right mrgn-tp-lg">', '</div>'].join('\n');
+  private findFeaturesContainer(source: Document): Element | null {
+    const current = source.querySelector('section.gc-features');
+    if (current) return current;
+
+    const heading = Array.from(source.querySelectorAll('h2')).find((item) => /^(features|caractéristiques)$/i.test(item.textContent?.trim() ?? ''));
+    return heading?.closest('section') ?? null;
+  }
+
+  private heroImageHtml(source: Document): string {
+    const existingImage = source.querySelector<HTMLImageElement>(
+      'main .row > .col-md-6.hidden-sm.hidden-xs img[src], main img.img-responsive.pull-right.mrgn-tp-lg[src]',
+    );
+    const image = existingImage
+      ? { src: existingImage.getAttribute('src') ?? '', alt: existingImage.getAttribute('alt') ?? '' }
+      : { src: 'https://dummyimage.com/520x200/000000/FFFFFF.png', alt: '' };
+    return [
+      '<div class="col-md-6 hidden-sm hidden-xs">',
+      `  <img src="${this.escapeAttribute(image.src)}" alt="${this.escapeAttribute(image.alt)}" class="img-responsive pull-right mrgn-tp-lg">`,
+      '</div>',
+    ].join('\n');
   }
 
   private socialFeatureColumn(language: 'en' | 'fr'): string {
