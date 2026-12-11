@@ -34,7 +34,8 @@ export class TopicPageGeneratorService {
     const source = new DOMParser().parseFromString(sourceHtml, 'text/html');
     const sourceMain = source.querySelector('main');
     const language = plan.sourceLanguage;
-    const section = (key: TopicPagePlanSectionKey): TopicPagePlanItem[] => plan.sections.find((item) => item.key === key)?.items ?? [];
+    const section = (key: TopicPagePlanSectionKey): TopicPagePlanItem[] =>
+      (plan.sections.find((item) => item.key === key)?.items ?? []).filter((item) => item.httpStatus === undefined);
 
     const heading = this.headingHtml(source);
     const intro = this.introHtml(source, metadataIntroduction);

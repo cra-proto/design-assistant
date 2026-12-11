@@ -10,6 +10,7 @@ export interface TopicIaNodeData {
   originalParent?: string;
   visits?: number;
   dropdownOptionCount?: number;
+  httpStatus?: number;
 }
 
 export interface TopicIaBrokenLink {
@@ -132,6 +133,17 @@ export class TopicIaService {
 
       if (metadata.status !== 200) {
         brokenLinks.push({ parentUrl, url, status: metadata.status });
+        nodes.push({
+          label: url,
+          data: {
+            h1: url,
+            url,
+            originalParent: parentUrl,
+            httpStatus: metadata.status,
+          },
+          expanded: false,
+          children: [],
+        });
         continue;
       }
       metadata.dropdownOptionUrls.forEach((dropdownUrl) => state.dropdownOptionUrls.add(dropdownUrl));

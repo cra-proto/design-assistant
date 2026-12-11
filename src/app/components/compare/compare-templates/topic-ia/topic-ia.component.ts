@@ -9,8 +9,8 @@ import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { InputNumberModule } from 'primeng/inputnumber';
 import { MessageModule } from 'primeng/message';
+import { PopoverModule } from 'primeng/popover';
 import { ProgressBarModule } from 'primeng/progressbar';
-import { TableModule } from 'primeng/table';
 import { TreeModule, TreeNodeDropEvent } from 'primeng/tree';
 
 import { ProjectStateService } from '../../../../services/project-state.service';
@@ -29,7 +29,7 @@ import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanS
 
 @Component({
   selector: 'aida-topic-ia',
-  imports: [FormsModule, TranslatePipe, ButtonModule, CheckboxModule, InputNumberModule, MessageModule, ProgressBarModule, TableModule, TreeModule],
+  imports: [FormsModule, TranslatePipe, ButtonModule, CheckboxModule, InputNumberModule, MessageModule, PopoverModule, ProgressBarModule, TreeModule],
   providers: [TreeDragDropService],
   templateUrl: './topic-ia.component.html',
   styleUrl: './topic-ia.component.css',
@@ -179,7 +179,7 @@ export class TopicIaComponent {
   protected handleSuggestionDrop(event: TreeNodeDropEvent): void {
     const dragNode = event.dragNode as TreeNode<TopicIaEditorNodeData> | undefined;
     const dropNode = event.dropNode as TreeNode<TopicIaEditorNodeData> | undefined;
-    if (!dragNode || !dropNode || dragNode.data?.isCategory) return;
+    if (!dragNode || !dropNode || dragNode.data?.isCategory || dragNode.data?.httpStatus !== undefined) return;
 
     const tree = this.suggestionTree();
     const sourceCategory = tree.find((category) => category.children?.includes(dragNode));
@@ -364,9 +364,17 @@ export class TopicIaComponent {
   private groupNotSuggestedPillRows(tree: TreeNode<TopicIaEditorNodeData>[]): void {
     const notSuggested = tree.find((node) => node.data?.sectionKey === 'notSuggested');
     if (!notSuggested?.children?.length) return;
+    const isBroken = (node: TreeNode<TopicIaEditorNodeData>): boolean => node.data?.httpStatus !== undefined;
     const hasPill = (node: TreeNode<TopicIaEditorNodeData>): boolean =>
       node.data?.missingFromIa === true || (!!node.data?.currentSection && ['move', 'remove', 'missingIaMove'].includes(node.data.diffState ?? ''));
-    notSuggested.children = [...notSuggested.children.filter(hasPill), ...notSuggested.children.filter((node) => !hasPill(node))];
+    const hasRedNode = notSuggested.children.some((node) => node.data?.diffState === 'remove');
+    const hasBrokenLink = notSuggested.children.some(isBroken);
+    notSuggested.children = [
+      ...notSuggested.children.filter(isBroken),
+      ...notSuggested.children.filter((node) => !isBroken(node) && hasPill(node)),
+      ...notSuggested.children.filter((node) => !isBroken(node) && !hasPill(node)),
+    ];
+    if (hasBrokenLink || hasRedNode) notSuggested.expanded = true;
   }
 
   private buildSuggestionTree(sections: TopicPagePlanSection[]): TreeNode<TopicIaEditorNodeData>[] {
@@ -392,9 +400,10 @@ export class TopicIaComponent {
           currentSection: item.currentSection,
           missingFromIa: item.missingFromIa,
           dropdownOptionCount: item.dropdownOptionCount,
+          httpStatus: item.httpStatus,
           isCategory: false,
         },
-        draggable: true,
+        draggable: item.httpStatus === undefined,
         droppable: false,
       })),
     }));
@@ -410,6 +419,7 @@ export class TopicIaComponent {
       currentSection: 'currentSection' in (node.data ?? {}) ? (node.data as TopicIaEditorNodeData).currentSection : undefined,
       missingFromIa: 'missingFromIa' in (node.data ?? {}) ? (node.data as TopicIaEditorNodeData).missingFromIa : undefined,
       dropdownOptionCount: node.data?.dropdownOptionCount,
+      httpStatus: node.data?.httpStatus,
     };
   }
 
@@ -487,6 +497,7 @@ export class TopicIaComponent {
             visits: item.visits,
             originalParent: item.originalParent,
             dropdownOptionCount: item.dropdownOptionCount,
+            httpStatus: item.httpStatus,
           },
           children: [],
         })),
@@ -503,6 +514,7 @@ export class TopicIaComponent {
       visits: node.data?.visits,
       originalParent: node.data?.originalParent,
       dropdownOptionCount: node.data?.dropdownOptionCount,
+      httpStatus: node.data?.httpStatus,
       children: (node.children ?? []).map((child) => this.storeDetectedNode(child)),
     };
   }
@@ -516,6 +528,7 @@ export class TopicIaComponent {
         visits: node.visits,
         originalParent: node.originalParent,
         dropdownOptionCount: node.dropdownOptionCount,
+        httpStatus: node.httpStatus,
       },
       expanded: true,
       children: node.children.map((child) => this.restoreDetectedNode(child)),

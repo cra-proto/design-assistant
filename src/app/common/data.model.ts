@@ -218,6 +218,7 @@ export interface TopicPagePlanItem {
   currentSection?: Exclude<TopicPagePlanSectionKey, 'notSuggested'>;
   missingFromIa?: boolean;
   dropdownOptionCount?: number;
+  httpStatus?: number;
 }
 
 export interface TopicPagePlanSection {
@@ -231,6 +232,7 @@ export interface TopicPageDetectedNode {
   visits?: number;
   originalParent?: string;
   dropdownOptionCount?: number;
+  httpStatus?: number;
   children: TopicPageDetectedNode[];
 }
 

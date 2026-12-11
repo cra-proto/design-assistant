@@ -41,32 +41,6 @@
   }
 
   @if (result(); as iaResult) {
-    <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
-    @if (iaResult.brokenLinks.length) {
-      <p-table [value]="iaResult.brokenLinks" size="small" stripedRows>
-        <ng-template #header>
-          <tr>
-            <th>{{ 'editPages.templates.topicIa.parentPage' | translate }}</th>
-            <th>{{ 'editPages.templates.topicIa.brokenLink' | translate }}</th>
-            <th>{{ 'editPages.templates.topicIa.status' | translate }}</th>
-          </tr>
-        </ng-template>
-        <ng-template #body let-link>
-          <tr>
-            <td>
-              <a [href]="link.parentUrl" rel="noopener noreferrer" target="_blank">{{ link.parentUrl }}</a>
-            </td>
-            <td>
-              <a [href]="link.url" rel="noopener noreferrer" target="_blank">{{ link.url }}</a>
-            </td>
-            <td>{{ link.status }}</td>
-          </tr>
-        </ng-template>
-      </p-table>
-    } @else {
-      <p>{{ 'editPages.templates.topicIa.noBrokenLinks' | translate }}</p>
-    }
-
     <h2>{{ 'editPages.templates.topicIa.suggestedStructure' | translate }}</h2>
     <p>{{ 'editPages.templates.topicIa.suggestedDescription' | translate }}</p>
     @if (!iaResult.visitsLoaded) {
@@ -108,7 +82,9 @@
           }
         } @else {
           <span class="flex align-items-center gap-2 w-full">
-            <i class="pi pi-arrows-alt cursor-move text-color-secondary" aria-hidden="true"></i>
+            @if (node.data?.httpStatus === undefined) {
+              <i class="pi pi-arrows-alt cursor-move text-color-secondary" aria-hidden="true"></i>
+            }
             <span class="flex align-items-end gap-1">
               <a [href]="nodeUrl(node)" class="ia-label flex flex-column" rel="noopener noreferrer" target="_blank">
                 <span>{{ nodePrimaryLabel(node) }}</span>
@@ -145,6 +121,34 @@
                 ><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ 'editPages.templates.topicIa.notInDetectedIa' | translate }}</span
               >
             }
+            @if (node.data?.httpStatus !== undefined) {
+              <span class="flex align-items-center gap-1">
+                <span class="topic-ia-broken-pill"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ node.data.httpStatus }}</span>
+                <p-button
+                  [ariaLabel]="'editPages.templates.topicIa.brokenLinkHelp' | translate"
+                  (onClick)="brokenLinkPopover.toggle($event)"
+                  icon="pi pi-question-circle"
+                  rounded
+                  severity="secondary"
+                  size="small"
+                  text
+                />
+                <p-popover #brokenLinkPopover styleClass="w-30rem max-w-full">
+                  <div class="flex flex-column gap-2">
+                    <strong>{{ 'editPages.templates.topicIa.brokenLink' | translate }}</strong>
+                    <span>{{ 'editPages.templates.topicIa.brokenLinkDescription' | translate: { status: node.data.httpStatus } }}</span>
+                    <span>
+                      <strong>{{ 'editPages.templates.topicIa.brokenPage' | translate }}:</strong>
+                      <a [href]="node.data.url" class="topic-ia-broken-url ml-1" rel="noopener noreferrer" target="_blank">{{ node.data.url }}</a>
+                    </span>
+                    <span>
+                      <strong>{{ 'editPages.templates.topicIa.parentPage' | translate }}:</strong>
+                      <a [href]="node.data.originalParent" class="topic-ia-broken-url ml-1" rel="noopener noreferrer" target="_blank">{{ node.data.originalParent }}</a>
+                    </span>
+                  </div>
+                </p-popover>
+              </span>
+            }
           </span>
         }
       </ng-template>
@@ -166,6 +170,34 @@
           <a [href]="nodeUrl(node)" class="ia-label" rel="noopener noreferrer" target="_blank">{{ node.label }}</a>
           @if (nodeVisits(node); as visits) {
             <span class="text-color-secondary ml-2">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
+          }
+          @if (node.data?.httpStatus !== undefined) {
+            <span class="inline-flex align-items-center gap-1 ml-2">
+              <span class="topic-ia-broken-pill"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ node.data.httpStatus }}</span>
+              <p-button
+                [ariaLabel]="'editPages.templates.topicIa.brokenLinkHelp' | translate"
+                (onClick)="detectedBrokenLinkPopover.toggle($event)"
+                icon="pi pi-question-circle"
+                rounded
+                severity="secondary"
+                size="small"
+                text
+              />
+              <p-popover #detectedBrokenLinkPopover styleClass="w-30rem max-w-full">
+                <div class="flex flex-column gap-2">
+                  <strong>{{ 'editPages.templates.topicIa.brokenLink' | translate }}</strong>
+                  <span>{{ 'editPages.templates.topicIa.brokenLinkDescription' | translate: { status: node.data.httpStatus } }}</span>
+                  <span>
+                    <strong>{{ 'editPages.templates.topicIa.brokenPage' | translate }}:</strong>
+                    <a [href]="node.data.url" class="topic-ia-broken-url ml-1" rel="noopener noreferrer" target="_blank">{{ node.data.url }}</a>
+                  </span>
+                  <span>
+                    <strong>{{ 'editPages.templates.topicIa.parentPage' | translate }}:</strong>
+                    <a [href]="node.data.originalParent" class="topic-ia-broken-url ml-1" rel="noopener noreferrer" target="_blank">{{ node.data.originalParent }}</a>
+                  </span>
+                </div>
+              </p-popover>
+            </span>
           }
         </ng-template>
       </p-tree>
