@@ -1007,7 +1007,7 @@
 	"languages.links.status.wrongLanguage": "Mauvaise langue",
 	"languages.links.tab": "Liens",
 	"languages.noDiffs": "L'IA n'a trouvé aucune différence dans le contenu. Veuillez tout de même effectuer votre révision manuelle habituelle du contenu.",
-	"languages.noLinks": "",
+	"languages.noLinks": "Aucun lien n’a été trouvé",
 	"languages.noMismatch": "Aucune différence trouvée",
 	"languages.noNumbers": "Aucun nombre n'a été trouvé",
 	"languages.numbers.description": "Cet outil repère les nombres sur votre page et les présente côte à côte avec un peu de contexte. Utilisez-le pour déceler les différences entre l'anglais et le français. Certaines différences dans les numéros de téléphone sont normales.",

@@ -1007,7 +1007,7 @@
 	"languages.links.status.wrongLanguage": "Wrong language",
 	"languages.links.tab": "Links",
 	"languages.noDiffs": "The AI found no differences in the content. Please conduct your usual manual review of the content anyway.",
-	"languages.noLinks": "",
+	"languages.noLinks": "No links were found",
 	"languages.noMismatch": "No differences found",
 	"languages.noNumbers": "No numbers were found",
 	"languages.numbers.description": "This tool finds the numbers on your page and lists them side by side with a bit of context. Use it to spot differences between the English and French. Some differences in phone numbers are normal.",
