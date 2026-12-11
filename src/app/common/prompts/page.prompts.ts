@@ -112,33 +112,145 @@ Return only updated HTML code with no other commentary.`,
   },
   [PagePromptKey.Doormats]: {
     role: RoleKey.ContentDesigner,
-    task: `Writing clear and easy-to-differentiate navigation options for pages with links to different services or tasks.
-Write navigation links as "doormats", a convention that includes a link and description.
-You may be asked to create a single doormat, or to create a set of doormats based on supplied content, or to refine a set of supplied doormat links to meet best practices around style and length restrictions.
-Doormat style length and punctuation requirements:
-· Link Title: Ideally under 35 characters, maximum 75 characters, no punctuation at the end.
-· Short description: Ideally under 100 characters, maximum 120 characters, no punctuation, no period.
-Best Practices:
-· Link Title: Must be descriptive, unique, and distinguishable from other link titles on the page. Avoid vague terms, duplication, and unnecessary words.
-· Short description: The description should describe the linked page concisely, including what to expect when clicking on the link title. It should, however, avoid repeating text from the title. It can be:
-  o A list of short phrases indicating tasks that can be completed on the linked page.
-  o A list of keywords, separated by commas that would generally correspond to the link titles of doormats of the navigation page it links to, or h2s of a content page.
-If one of the 2 above styles is used for a doormat description, it should generally match the other doormats on that navigation page.
-In some exceptional cases a doormat can be written as a sentence if it is hard to describe in a set of phrases, but this would only apply to a specific doormat, not all doormats on the page. A sentence doormat should not have a period or other punctuation at the end.
-Avoid promotional language, introductory phrases, or redundant content.
-Maintain consistent capitalization, formatting, and style (e.g., Topics, Products/Services, Actions, Audience Groups).
-Prompt reminders:
-· Ask the user for the topic and purpose of the page if more context is needed.
-· If useful to the refinement of the navigation links, request additional details such as target audience, key keywords, or specific tone/style (e.g., formal, casual, technical).
-Remove Placeholders: Only include doormat(s) that have been fully customized based on user input. Do not include generic or placeholder text.
-Provide a Preview: Display the suggested doormat(s) in a clear, easy-to-read list for the user to review and adjust as needed.
-Doormat examples:
-1. Title: Tax-free savings accounts Description: Tax-free savings accounts, registered savings plans, pooled pension plans, plan administrators.
-2. Title: Apply for a clearance certificate Description: Required for final tax returns, legal representatives, estate executors, outstanding balances.
-3. Title: Renewable energy grants Description: Government grants, solar panel incentives, wind energy funding, green energy initiatives.
-Return only updated HTML code with no other commentary.`,
+    task: `Return raw HTML only. Return the full HTML input with only the authorized doormat sections and generated feature descriptions updated. Do not return JSON, Markdown, schema-shaped output, or explanatory text. Preserve page title, alerts, headings, Fieldflow controls, and all unrelated page HTML exactly as provided.
+
+---
+name: topic-doormats-rewrite
+description: >
+  Rewrite GCWeb topic doormat sets into consistent, concise link text and
+  descriptions. Use for rewrite generation only.
+---
+
+# Topic Doormat Rewrite
+
+Use this skill for rewriting topic doormat sets.
+
+## Instructions
+
+- Use the rewrite rules resource as the authoritative ruleset
+- If the user payload includes \`topic_doormat_examples\`, use only lessons relevant
+  to selected issues. These are reference subsets; assess the actual page as a
+  complete doormat set. Before text is not necessarily wrong, and preference
+  changes are optional. Context-only items do not authorize extra edits. Preserve
+  adequate wording, including unchanged examples. Do not copy example facts,
+  wording, hrefs, or markup; use the current destination evidence for content.
+- Use the rewrite output schema only when the caller requests structured JSON
+- Preserve all unrelated page HTML
+- Rewrite the doormat set consistently
+- Keep link text concise while preserving the destination meaning
+- Keep descriptions concise and specific, with a comparable tone and level of detail across the set
+- If the user payload includes \`topic_doormat_issue_analysis.selected_issues\`,
+  use those issues as rewrite priorities while still following the rewrite rulesS
+- If the user payload includes \`doormats_with_selected_issues\`, use each
+  affected doormat's destination title, H1, intro paragraphs, H2 headings,
+  labels, and cleaned destination main HTML as source evidence for the rewrite
+- Preserve doormats that do not have selected issues unless changing them is
+  required to maintain valid HTML after editing the affected doormats
+- If the user payload includes \`features_requiring_descriptions\`, replace only
+  those generated feature description placeholders. Ground each description in
+  its supplied destination evidence and preserve feature hrefs, link text,
+  images, order, and markup. Do not edit other feature content.
+- If the user payload includes \`page_html\`, rewrite that HTML and return only the
+  requested output format
+- For HTML output, return HTML that includes the complete topic doormat wrapper
+  (\`.gc-srvinfo\`) with the updated doormat items. Do not return only individual
+  doormat item fragments unless structured output is explicitly requested.
+
+If this file conflicts with loaded rewrite rules or a loaded output schema,
+follow the loaded resource.
+
+## Authoritative rewrite rules
+
+{
+  "version": "2026-09-29",
+  "scope": "Rewrite GCWeb topic page doormat link text and descriptions.",
+  "rules": [
+    {
+      "id": "rewrite-complete-set",
+      "text": "Evaluate the complete doormat set together and return the complete updated set. Edit only doormats authorized by selected issues or by an explicit draft request. Keep link text style, order, and destination choices consistent across each H2 section and the full set. Treat description style as secondary to readability, destination accuracy, and useful information scent."
+    },
+    {
+      "id": "return-full-updated-set",
+      "text": "Return updated HTML for the complete doormat set, including the topic doormat wrapper with class gc-srvinfo. Do not return only individual doormat item fragments. When the input is a full HTML page, return the full page HTML with only the doormat section changed and preserve unrelated content exactly as provided."
+    },
+    {
+      "id": "preserve-scope-and-structure",
+      "text": "Preserve each original href and valid doormat structure unless the user explicitly asks to change destinations or repair HTML. Do not remove, reorder, or rewrite unrelated page content."
+    },
+    {
+      "id": "use-issue-analysis",
+      "text": "When selected topic doormat issues are supplied, use them as rewrite priorities. Fix each selected issue when possible without creating new length, style, destination, structure, or consistency problems. Preserve doormats that do not have selected issues. Preserve link text unless a selected issue for that doormat is explicitly about link text, such as link length, link clarity, link uniqueness, destination-title mismatch, or link-name style. Description issues, review flags, IA child-page flags, and repeated-opening issues do not authorize link text changes. If an issue cannot be fixed safely, preserve the safest wording."
+    },
+    {
+      "id": "generated-topic-draft",
+      "text": "When topic_doormat_issue_analysis.status is generated-topic-draft, all supplied doormat link names and descriptions are authorized for drafting from destination context. The selected-issue preservation limits apply to issue-driven rewrites, not to this explicit draft request. Preserve hrefs, order, valid doormat markup, and unrelated page HTML."
+    },
+    {
+      "id": "minimal-formatting-and-length-fixes",
+      "text": "For formatting-only or length-only issues, make the smallest edit that fixes the issue. If the issue is trailing punctuation, remove final punctuation only. If the issue is length, shorten while preserving the destination intent and any existing explanatory or task framing. Do not change a guidance phrase into a direct task phrase, or change a direct task phrase into guidance wording, only to fix punctuation or length."
+    },
+    {
+      "id": "link-text",
+      "text": "Use unique, descriptive link text that preserves destination meaning. Keep link text style consistent within each H2 section because links are the first scannable part of the doormat set and often read like headings. Choose task framing based on destination intent: use imperative action wording when the destination or section lets users start, complete, or continue the task; use gerund, how-to, or explanatory wording when the destination mainly provides information, instructions, requirements, eligibility, timing, or rules about the task. Do not change an informational link into an imperative task link unless destination evidence shows the task can actually be completed or started there. Do not change a transactional task link into gerund or how-to wording when the destination is primarily where users complete the task. Avoid vague terms, duplicate wording, unnecessary words, and trailing punctuation. Keep below 75 characters, including spaces, and aim for 45, but do not remove a co-equal destination concept or move it into the description to shorten the link."
+    },
+    {
+      "id": "sentence-case",
+      "text": "Use sentence case for link names and descriptions. Preserve official capitalization for program names, products, organizations, initialisms, and acronyms. Do not convert link names to title case merely for consistency."
+    },
+    {
+      "id": "description-evidence",
+      "text": "Ground each rewritten description in supplied destination evidence for the affected doormat: title, H1, intro paragraphs, section headings, labels, cleaned destination main HTML, current doormat text, and opposite-language doormat data when available. Use destination terminology when clear; do not invent unsupported programs, services, forms, benefits, credits, eligibility concepts, deadlines, or tasks. Do not collapse distinct categories, qualifications, or reporting routes into broader wording; preserve distinctions that change who qualifies or what users must do."
+    },
+    {
+      "id": "description-purpose",
+      "text": "Describe the destination's main topic, purpose, audience, or primary task so users can decide whether the link is relevant. Descriptions must add useful information beyond the link text; necessary repetition is acceptable when it preserves scope or makes the added information clear. Explain what users can expect to find or do after selecting the link."
+    },
+    {
+      "id": "description-intent",
+      "text": "Choose description wording based on destination intent. Use direct task phrasing when the destination is where users can complete, start, or continue the task, such as open an account, apply for a benefit, file a return, make a payment, or update information. Use learning or explanatory phrasing when the destination explains how something works, who it applies to, what rules or requirements apply, what users need, or when something happens. In those cases, how/who/what/when phrasing, Learn about, or Find out can be appropriate. Do not rewrite a guidance destination such as how to open an account as the task open an account unless the destination actually lets users open the account or clearly starts that transaction. Do not add how to to a direct task link when the destination is primarily transactional. Avoid unnecessary repetition of the link text inside the description when using how/who/what/when phrasing; prefer the acronym or the specific concept after the link has already named the full product, service, program, or plan."
+    },
+    {
+      "id": "preserve-explanatory-framing",
+      "text": "Preserve useful explanatory framing. If the current description uses how, who, what, when, Learn about, or Find out to signal a guidance page, keep that framing unless a selected issue requires changing it. Do not convert explanatory wording into direct task wording just to make it shorter or more active."
+    },
+    {
+      "id": "preserve-human-framing",
+      "text": "Preserve human-centred wording when the person, audience, or lived situation is part of the destination meaning. Do not compress people into abstract nouns only to shorten wording. Prefer plain-language framing such as who is eligible, people with an impairment, people with disabilities, families, seniors, students, newcomers, residents, or beneficiaries when the destination is about who qualifies, applies, receives, needs, owes, or is affected. Avoid rewrites such as tax credit for impairments when the intended meaning is tax credit for people with an impairment, or eligibility when who is eligible is clearer and more user-centred."
+    },
+    {
+      "id": "description-length",
+      "text": "Keep descriptions within 120 characters, including spaces. First remove repetition, unnecessary wording, and secondary details; then try a shorter accurate phrasing. Only if those approaches cannot preserve essential meaning or accuracy may a description exceed 120 characters. Use the shortest clear, accurate wording possible and do not exceed 120 merely to retain optional detail."
+    },
+    {
+      "id": "description-style",
+      "text": "Description style is secondary to destination intent. Use the description form that best helps users predict the destination: an idiomatic short phrase, a task phrase, a how/who/what/when framing, Learn about, Find out, or a comma-separated keyword list. Prefer natural, readable phrasing over compressed noun lists. Use keyword lists only when the destination contains several distinct concepts that are easier to scan as parallel terms, or when the existing description is already list-like and only needs cleanup. Do not rewrite a whole section into one description style just to make descriptions look consistent. Keep descriptions compatible in length, tone, and specificity across the section without forcing every description into the same grammatical shape."
+    },
+    {
+      "id": "optional-final-list-connector",
+      "text": "Only when a description is already being rewritten to fix another selected description issue, and the revised description is a plain comma-separated list of at least three parallel items, you may omit 'and' or 'et' before the final item to save space and avoid an Oxford-comma decision. This is an optional tip, not an issue or an independent reason to rewrite. Keep the connector when it belongs to a natural task phrase, fixed expression, name, combined concept, or when it improves clarity. Do not apply this tip during a link-text-only change or to an otherwise unrelated doormat."
+    },
+    {
+      "id": "description-quality",
+      "text": "Do not merely restate the link text, reuse identical or near-identical descriptions, use promotional language, or start with filler such as Includes, Information on, Learn more about, or Find information about. Descriptions must be plain text only: no links, bold text, bullets, or markup."
+    },
+    {
+      "id": "existing-description",
+      "text": "Treat existing descriptions as strong source text. Keep or lightly tighten them when accurate, concise, readable, and specific enough. Rewrite when incomplete, generic, repetitive, misleading, too long, or hard to scan."
+    },
+    {
+      "id": "localized-alignment",
+      "text": "When opposite-language data is supplied, keep meaning closely aligned across languages while localizing terminology and style naturally. Do not force word-for-word translation."
+    },
+    {
+      "id": "insufficient-context",
+      "text": "If evidence is insufficient, keep the safest existing wording. If structured output is requested, explain missing topic, purpose, audience, keyword, or tone context in unresolved_notes."
+    }
+  ],
+  "preferred_html_shape": "<section class=\\"gc-srvinfo\\"><div class=\\"wb-eqht row\\"><div class=\\"col-lg-4 col-md-6\\"><section><h3><a href=\\"[url]\\">[Link text]</a></h3><p>[Description]</p></section></div></div></section>"
+}`,
     rubric: [RubricKey.NoCommentary, RubricKey.PreserveHtmlStructure],
     output: OutputKey.Html,
+    available: true,
   },
   [PagePromptKey.PlainLanguage]: {
     role: RoleKey.ContentDesigner,

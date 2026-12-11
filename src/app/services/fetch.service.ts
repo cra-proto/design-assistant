@@ -59,6 +59,7 @@ export interface BreadcrumbNode {
 export class FetchService {
   //Block unknown hosts
   private prodHost = 'www.canada.ca';
+  private readonly legacyRedirectHosts = new Set(['cra-arc.gc.ca', 'www.cra-arc.gc.ca']);
   private protoHosts = new Set([
     `${environment.defaultOrg}.github.io`,
     'proto-cra.github.io',
@@ -130,7 +131,7 @@ export class FetchService {
             await this.delay(backoffDelay);
             continue;
           }
-          if (suppressErrors) return this.suppressError(url);
+          if (suppressErrors) return this.suppressError(url, response.status, response.statusText || 'Suppressed fetch error');
           throw new Error(`Fetch failed ${attempt} times. Method: ${mode}. Status: ${response.status} for ${url}`);
         }
       } catch (error) {
@@ -161,13 +162,33 @@ export class FetchService {
     retries = 3,
     delay: number | 'random' | 'none' = 'none',
     suppressErrors = false,
-  ): Promise<{ doc: Document; finalUrl: string }> {
+  ): Promise<{ doc: Document; finalUrl: string; status: number }> {
     url = this.validateHost(url, hostMode);
     const response = await this.fetchWithRetry(url, 'GET', retries, delay, suppressErrors);
     const html = await response.text();
     const doc = this.cleanupFetch(html);
     const finalUrl = response.url || url;
-    return { doc, finalUrl };
+    return { doc, finalUrl, status: response.status };
+  }
+
+  public async fetchLegacyRedirectContentAndStatus(url: string, retries = 1, delay: number | 'random' | 'none' = 'none'): Promise<{ doc: Document; finalUrl: string; status: number }> {
+    const trimmedUrl = url.trim();
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(trimmedUrl);
+    } catch {
+      throw new Error(`Invalid legacy redirect URL: ${trimmedUrl}`);
+    }
+    if (!['http:', 'https:'].includes(parsedUrl.protocol) || /\s/.test(trimmedUrl) || !this.legacyRedirectHosts.has(parsedUrl.hostname.toLowerCase())) {
+      throw new Error(`Blocked legacy redirect URL: ${trimmedUrl}`);
+    }
+    const response = await this.fetchWithRetry(trimmedUrl, 'GET', retries, delay, false);
+    const html = await response.text();
+    return {
+      doc: this.cleanupFetch(html),
+      finalUrl: response.url || trimmedUrl,
+      status: response.status,
+    };
   }
 
   public async fetchStatus(

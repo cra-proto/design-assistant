@@ -131,11 +131,9 @@ export class CompareSelectComponent implements OnInit {
       this.compareService.modifiedHtml.set(undefined);
       //Check the versions
       const versionsToCheck = this.projectCache.getVersionsToCheck(path);
-      const validVersions: SourceVersion[] = [];
-      for (const { url, version } of versionsToCheck) {
-        await this.projectCache.checkVersion(url, version, validVersions);
-      }
-      this.allOptions.set(validVersions); //Add valid versions to dropdown menu
+      const availabilityCheck = this.updateAvailableVersions(path, versionsToCheck);
+      if (this.versionsToShow() === 0) await availabilityCheck;
+      else void availabilityCheck;
 
       const cached = this.projectCache.getPageEdit(path);
       if (cached) {
@@ -150,12 +148,20 @@ export class CompareSelectComponent implements OnInit {
           await this.onVersionSelectionChange(this.compareService.selectedBefore(), 'before');
           await this.onVersionSelectionChange(this.compareService.selectedAfter(), 'after');
         } else {
-          this.onVersionSelectionChange(this.compareService.selectedSource(), 'source');
+          await this.onVersionSelectionChange(this.compareService.selectedSource(), 'source');
         }
       }
     } finally {
       this.compareService.loading.set(false);
     }
+  }
+
+  private async updateAvailableVersions(path: string, versionsToCheck: { url: string; version: SourceVersion }[]): Promise<void> {
+    const validVersions: SourceVersion[] = [];
+    for (const { url, version } of versionsToCheck) {
+      await this.projectCache.checkVersion(url, version, validVersions);
+    }
+    if (this.compareService.selectedPage() === path) this.allOptions.set(validVersions);
   }
 
   /** On version change:

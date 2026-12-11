@@ -43,6 +43,7 @@ function markForTranslation() {
   marker('aiPrompt.page.alertExamples');
 
   marker('aiPrompt.problem.alertsProblems');
+  marker('aiPrompt.problem.doormatIssues');
 
   marker('aiPrompt.craTerminology.shortForms.payrollDeductions');
   marker('aiPrompt.craTerminology.shortForms.royalAssent');
@@ -202,4 +203,5 @@ export enum PagePromptKey {
 //Problem task fragments
 export enum ProblemPromptKey {
   AlertsProblems = 'aiPrompt.problem.alertsProblems',
+  DoormatIssues = 'aiPrompt.problem.doormatIssues',
 }

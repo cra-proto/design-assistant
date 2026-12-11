@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1500" viewBox="0 0 2000 1500" role="img" aria-labelledby="title desc">
-  <title id="title">AWS-AIDA prompt flows: Problems and Rewrite</title>
+  <title id="title">AIDA prompt flows: Problems and Rewrite</title>
   <desc id="desc">Problems and Rewrite build messages differently, converge on the same ChatMessage and OpenRouter transport, then separate again for response handling.</desc>
   <defs>
     <style>
@@ -35,7 +35,7 @@
   </defs>
 
   <rect width="2000" height="1500" fill="var(--bg)" />
-  <text x="60" y="58" class="title">AWS-AIDA prompt flows</text>
+  <text x="60" y="58" class="title">AIDA prompt flows</text>
   <text x="60" y="94" class="subtitle">Different prompt construction, one shared message and transport backbone</text>
 
   <!-- Legend -->

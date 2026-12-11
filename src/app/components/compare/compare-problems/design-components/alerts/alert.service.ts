@@ -83,6 +83,7 @@ export class AlertService {
     const alerts = payload['alerts'];
     if (!Array.isArray(alerts) || alerts.length === 0) {
       this.saveAnalysis(sourceHtml, pagePath, [], preferredModel);
+      await this.persistProject();
       this.setFrenchTranslationStatus(pagePath, translationRunId, 'complete');
       return [];
     }
@@ -95,6 +96,7 @@ export class AlertService {
     const validatedIssues = this.validateAlertIssuesAgainstHtml(clusterValidatedIssues, sourceHtml);
     const issues = this.addNoIssuePlaceholders(validatedIssues, alerts.length);
     const report = this.saveAnalysis(sourceHtml, pagePath, issues, preferredModel);
+    await this.persistProject();
     this.requestFrenchTranslation(pagePath, report, translationRunId);
     return this.cloneIssues(report.issues);
   }
@@ -115,6 +117,14 @@ export class AlertService {
 
   getFrenchTranslationStatus(pagePath: string): AlertFrenchTranslationStatus {
     return this.frenchTranslationStates()[pagePath]?.status ?? 'idle';
+  }
+
+  async clearAnalysis(pagePath: string): Promise<void> {
+    const translationRunId = (this.translationRunIds.get(pagePath) ?? 0) + 1;
+    this.translationRunIds.set(pagePath, translationRunId);
+    this.setFrenchTranslationStatus(pagePath, translationRunId, 'idle');
+    if (!this.projectState.clearIssueReport(pagePath, 'alerts')) return;
+    if (!(await this.projectState.saveProject())) throw new Error(this.translate.instant('problems.alerts.clearError'));
   }
 
   hasCompleteFrenchTranslation(report: AlertIssuesReport): boolean {
@@ -492,6 +502,7 @@ export class AlertService {
         },
       },
     });
+    await this.persistProject();
     this.setFrenchTranslationStatus(pagePath, translationRunId, 'complete');
     console.log('[Alert translation] Completed', {
       requestedModel: AI_ALERT_TRANSLATION_MODEL,
@@ -576,6 +587,12 @@ export class AlertService {
     const saved = this.projectState.setAlertIssuesReport(pagePath, report);
     if (!saved) throw new Error(this.translate.instant('problems.alerts.analysisError'));
     return report;
+  }
+
+  private async persistProject(): Promise<void> {
+    if (!(await this.projectState.saveProject())) {
+      throw new Error(this.translate.instant('problems.alerts.saveError'));
+    }
   }
 
   private cloneIssues(issues: AlertIssue[]): AlertIssue[] {

@@ -478,6 +478,10 @@ export class PromptEditorComponent {
     return !!selected && this.isAlertRewriteExamples(selected);
   });
   protected readonly selectedPromptIsAlertProblems = computed(() => this.selectedPrompt()?.enumKey === 'AlertsProblems');
+
+  protected isLongProblemPrompt(enumKey: string): boolean {
+    return enumKey === 'AlertsProblems' || enumKey === 'DoormatIssues' || enumKey === 'Doormats';
+  }
   protected readonly selectedPromptIsSkill = computed(() => {
     const selected = this.selectedPrompt();
     return !!selected && this.isPromptSkill(selected);

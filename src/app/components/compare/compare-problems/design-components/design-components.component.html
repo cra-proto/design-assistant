@@ -3,6 +3,7 @@
     [(selection)]="selectedRows"
     [expandedRowKeys]="expandedRows"
     [value]="rows()"
+    (onRowExpand)="onRowExpand($event)"
     (selectionChange)="onSelectionChange($event)"
     dataKey="id"
     expandableRows
@@ -42,21 +43,29 @@
           <a [href]="row.guidanceUrl" rel="noopener noreferrer" target="_blank">{{ row.componentKey | translate }}</a>
         </td>
         <td>
-          <p-chip [icon]="healthIcon()" [label]="healthLabel()" [styleClass]="'chip ' + severityChip(healthStatus())" />
+          <p-chip [icon]="healthIcon(row)" [label]="healthLabel(row)" [styleClass]="'chip ' + severityChip(healthStatus(row))" />
         </td>
         <td>
-          @if (alertState().loading) {
-            <span><i class="pi pi-spinner pi-spin" aria-hidden="true"></i> {{ 'problems.components.analyzing' | translate }}</span>
-          } @else if (alertState().error) {
+          @if ((row.id === 'alerts' && alertState().loading) || (row.id === 'doormats' && doormatState().loading)) {
+            <span><i class="pi pi-spinner pi-spin" aria-hidden="true"></i> {{ (row.id === 'alerts' ? 'problems.components.analyzing' : 'problems.components.analyzingDoormats') | translate }}</span>
+          } @else if ((row.id === 'alerts' && alertState().error) || (row.id === 'doormats' && doormatState().error)) {
             <span class="text-danger">{{ 'problems.components.aiError' | translate }}</span>
-          } @else if (alertState().categories.length) {
+          } @else if (row.id === 'alerts' && alertState().categories.length) {
             <div class="chip-list">
               @for (category of alertState().categories; track category.label) {
                 <p-chip [label]="categoryI18nKey(category.label) | translate" [styleClass]="'chip ' + severityChip(category.severity)" />
               }
             </div>
-          } @else if (alertState().hasAnalysis) {
+          } @else if (row.id === 'doormats' && doormatCategories().length) {
+            <div class="chip-list">
+              @for (category of doormatCategories(); track category.issueId) {
+                <p-chip [label]="doormatIssueLabel(category.issueId)" [styleClass]="'chip ' + severityChip(category.severity)" />
+              }
+            </div>
+          } @else if ((row.id === 'alerts' && alertState().hasAnalysis) || (row.id === 'doormats' && doormatState().hasAnalysis)) {
             <span class="muted">{{ 'problems.components.noPainPoints' | translate }}</span>
+          } @else if (row.id === 'doormats') {
+            <span class="muted">{{ 'problems.components.expandDoormats' | translate }}</span>
           } @else {
             <span class="muted">{{ 'problems.components.expandAlerts' | translate }}</span>
           }
@@ -70,12 +79,24 @@
           <div class="p-3">
             @if (row.id === 'alerts') {
               <aida-alerts
-                [analyzeOnInit]="true"
+                [analysisTrigger]="effectiveAnalysisTriggers().alerts"
                 [pagePath]="compareService.selectedPage()"
                 [preferredModel]="compareService.selectedModel()"
                 [selectAll]="alertSelectAll"
                 [sourceHtml]="sourceHtml()"
+                (resultsCleared)="onResultsCleared('alerts')"
                 (stateChange)="onAlertStateChange($event)"
+              />
+            } @else if (row.id === 'doormats') {
+              <aida-doormat-problems
+                [analysisTrigger]="effectiveAnalysisTriggers().doormats"
+                [pagePath]="compareService.selectedPage()"
+                [pageUrl]="destinationBaseUrl()"
+                [preferredModel]="compareService.selectedModel()"
+                [sourceHtml]="sourceHtml()"
+                [sourceVersion]="sourceVersion()"
+                (resultsCleared)="onResultsCleared('doormats')"
+                (stateChange)="onDoormatStateChange($event)"
               />
             }
           </div>
@@ -84,7 +105,7 @@
     </ng-template>
   </p-table>
 } @else if (sourceHtml()) {
-  <p-message [text]="'problems.alerts.noAlerts' | translate" severity="info" />
+  <p-message [text]="'problems.components.noneFound' | translate" severity="info" />
 } @else {
   <p-message [text]="'problems.alerts.noPage' | translate" severity="info" />
 }

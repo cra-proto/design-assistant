@@ -185,7 +185,7 @@ export class CompareLinksService {
     for (let k = 1; k < expectedTokens.length - 1; k++) if (SEPARATOR.test(expectedTokens[k]) && changed[k - 1] && changed[k + 1]) changed[k] = true;
 
     let html = '';
-    for (let k = 0; k < expectedTokens.length;) {
+    for (let k = 0; k < expectedTokens.length; ) {
       let end = k;
       while (end < expectedTokens.length && changed[end] === changed[k]) end++;
       const text = escapeHtml(expectedTokens.slice(k, end).join(''));

@@ -1,0 +1,117 @@
+.severity-col {
+  width: 8rem;
+}
+
+.include-col {
+  text-align: center;
+  width: 6rem;
+}
+
+.doormat-number-col {
+  width: 7rem;
+}
+
+.doormat-sections {
+  display: grid;
+  gap: 1rem;
+}
+
+.doormat-section {
+  border: 1px solid var(--p-content-border-color, #cbd5e1);
+  border-radius: 0.25rem;
+  overflow: hidden;
+}
+
+.doormat-section-header {
+  align-items: center;
+  background: var(--p-surface-100, #f1f5f9);
+  border-bottom: 1px solid var(--p-content-border-color, #cbd5e1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+}
+
+.doormat-section-header h4,
+.doormat-subsection h5 {
+  margin: 0;
+}
+
+.doormat-count {
+  background: var(--p-surface-0, #fff);
+  border: 1px solid var(--p-content-border-color, #cbd5e1);
+  border-radius: 999px;
+  font-size: 0.875rem;
+  padding: 0.15rem 0.55rem;
+}
+
+.doormat-subsection {
+  padding: 0.75rem 1rem 1rem;
+}
+
+.doormat-subsection + .doormat-subsection {
+  border-top: 1px solid var(--p-content-border-color, #cbd5e1);
+}
+
+.doormat-subsection h5 {
+  margin-bottom: 0.5rem;
+}
+
+.empty-subsection {
+  color: var(--p-text-muted-color, #666);
+  margin: 0;
+}
+
+:host ::ng-deep .doormat-table .p-datatable-tbody > tr > td,
+:host ::ng-deep .doormat-table .p-datatable-thead > tr > th {
+  vertical-align: top;
+  white-space: normal;
+}
+
+:host ::ng-deep .doormat-section-issue-row > td {
+  background: #eef2f6;
+}
+
+.doormat-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.length-evidence-list {
+  display: grid;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.length-evidence-list li {
+  align-items: center;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.length-evidence-metric {
+  white-space: nowrap;
+}
+
+.recommendation-cell {
+  white-space: pre-line;
+}
+
+.destination-meta {
+  color: var(--p-text-muted-color, #666);
+  font-size: 0.875em;
+  margin-top: 0.15rem;
+}
+
+@media (max-width: 575px) {
+  .length-evidence-list li {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+}

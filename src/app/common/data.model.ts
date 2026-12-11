@@ -149,6 +149,109 @@ export interface AlertIssuesReport {
   };
 }
 
+export interface DoormatIssueData {
+  translationId?: string;
+  issueId: string;
+  severity: 'High' | 'Medium' | 'Low' | 'OK';
+  rowType: 'section' | 'doormat';
+  doormatIndex?: number;
+  sectionItemIndex?: number;
+  affectedDoormatIndexes: number[];
+  sectionIndex: number;
+  sectionTitle: string;
+  issue?: string;
+  evidence?: string;
+  recommendation?: string;
+  evidenceParams?: Record<string, string | number>;
+  evidenceItems?: DoormatEvidenceItem[];
+  destinationIsChild?: boolean;
+  destinationVisits?: number;
+  source: 'deterministic' | 'model-derived' | 'model';
+  include: boolean;
+}
+
+export interface DoormatEvidenceItem {
+  doormatIndex: number;
+  metricParts: DoormatEvidenceMetricPart[];
+  severity: 'High' | 'Medium' | 'Low' | 'OK';
+}
+
+export interface DoormatEvidenceMetricPart {
+  metric: string;
+  severity: 'High' | 'Medium' | 'Low' | 'OK';
+}
+
+export interface DoormatIssueTranslationData {
+  translationId: string;
+  issue: string;
+  evidence: string;
+  recommendation: string;
+}
+
+export interface DoormatIssuesTranslationData {
+  translatedAt: string;
+  model?: string;
+  issues: DoormatIssueTranslationData[];
+}
+
+export interface DoormatIssuesReport {
+  usedLocalFallback?: boolean;
+  partialModelFallback?: boolean;
+  failedModelSectionIndexes?: number[];
+  analyzedHtmlHash: string;
+  analyzedAt: string;
+  model?: string;
+  issues: DoormatIssueData[];
+  translations?: {
+    fr?: DoormatIssuesTranslationData;
+  };
+}
+
+export type TopicPagePlanSectionKey = 'mostRequested' | 'doormats' | 'focusOn' | 'features' | 'notSuggested';
+
+export interface TopicPagePlanItem {
+  label: string;
+  url: string;
+  visits?: number;
+  description?: string;
+  originalParent?: string;
+  currentSection?: Exclude<TopicPagePlanSectionKey, 'notSuggested'>;
+  missingFromIa?: boolean;
+  dropdownOptionCount?: number;
+  httpStatus?: number;
+}
+
+export interface TopicPagePlanSection {
+  key: TopicPagePlanSectionKey;
+  items: TopicPagePlanItem[];
+}
+
+export interface TopicPageDetectedNode {
+  label: string;
+  url: string;
+  visits?: number;
+  originalParent?: string;
+  dropdownOptionCount?: number;
+  httpStatus?: number;
+  children: TopicPageDetectedNode[];
+}
+
+export interface TopicPagePlan {
+  schemaVersion: 1;
+  rootUrl: string;
+  depth: number;
+  crawledAt: string;
+  sourceLanguage: 'en' | 'fr';
+  includeHeroImage?: boolean;
+  existingTopicPage: boolean;
+  visitsLoaded: boolean;
+  breadcrumb: { label: string; url: string }[];
+  parentLinkFound: boolean | null;
+  brokenLinks: { parentUrl?: string; url: string; status: number }[];
+  detectedIa: TopicPageDetectedNode[];
+  sections: TopicPagePlanSection[];
+}
+
 // All types used by TreeNodeData
 export type TreeNodeTypes = string | number | boolean | string[] | PageTemplate | PageProblem | undefined;
 
@@ -193,8 +296,12 @@ export interface TreeNodeData {
   notes?: PageNotes;
   // Persisted issue-analysis reports
   issueReports?: {
-    en?: { alerts?: AlertIssuesReport };
-    fr?: { alerts?: AlertIssuesReport };
+    en?: { alerts?: AlertIssuesReport; doormats?: DoormatIssuesReport };
+    fr?: { alerts?: AlertIssuesReport; doormats?: DoormatIssuesReport };
+  };
+  // Persisted template-planning workflows shared by both languages
+  templatePlans?: {
+    topic?: TopicPagePlan;
   };
   // Approval tracking
   approved?: ApprovalData;
