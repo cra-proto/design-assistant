@@ -95,9 +95,13 @@ export class CompareComponent {
     const currentAfter = this.compareService.modifiedHtml() ?? before;
     if (!path || !before || !currentAfter) return;
 
+    const normalized = await this.htmlNormalization.normalizeHTML(html, 'string');
     const generatedAfter: htmlProcessingResult = {
       ...currentAfter,
-      html: await this.htmlNormalization.formatHtml(html),
+      ...normalized,
+      html: normalized?.html ?? (await this.htmlNormalization.formatHtml(html)),
+      url: currentAfter.url,
+      version: currentAfter.version,
       edited: true,
     };
     this.projectCache.updatePageEdit(path, before, currentAfter, before, generatedAfter);

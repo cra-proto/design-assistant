@@ -144,7 +144,7 @@ export class CompareSelectComponent implements OnInit {
         this.compareService.modifiedHtml.set(cached.modifiedHtml);
       } else {
         //Load the comparison with unedited content from cache or source
-        if (this.versionsToShow() === 2) {
+        if (this.versionsToShow() === 0) {
           await this.onVersionSelectionChange(this.compareService.selectedBefore(), 'before');
           await this.onVersionSelectionChange(this.compareService.selectedAfter(), 'after');
         } else {
