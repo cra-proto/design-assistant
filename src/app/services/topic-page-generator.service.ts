@@ -34,8 +34,7 @@ export class TopicPageGeneratorService {
     const source = new DOMParser().parseFromString(sourceHtml, 'text/html');
     const sourceMain = source.querySelector('main');
     const language = plan.sourceLanguage;
-    const section = (key: TopicPagePlanSectionKey): TopicPagePlanItem[] =>
-      (plan.sections.find((item) => item.key === key)?.items ?? []).filter((item) => item.httpStatus === undefined);
+    const section = (key: TopicPagePlanSectionKey): TopicPagePlanItem[] => (plan.sections.find((item) => item.key === key)?.items ?? []).filter((item) => item.httpStatus === undefined);
 
     const heading = this.headingHtml(source);
     const intro = this.introHtml(source, metadataIntroduction);
@@ -278,12 +277,8 @@ export class TopicPageGeneratorService {
   }
 
   private heroImageHtml(source: Document): string {
-    const existingImage = source.querySelector<HTMLImageElement>(
-      'main .row > .col-md-6.hidden-sm.hidden-xs img[src], main img.img-responsive.pull-right.mrgn-tp-lg[src]',
-    );
-    const image = existingImage
-      ? { src: existingImage.getAttribute('src') ?? '', alt: existingImage.getAttribute('alt') ?? '' }
-      : { src: 'https://dummyimage.com/520x200/000000/FFFFFF.png', alt: '' };
+    const existingImage = source.querySelector<HTMLImageElement>('main .row > .col-md-6.hidden-sm.hidden-xs img[src], main img.img-responsive.pull-right.mrgn-tp-lg[src]');
+    const image = existingImage ? { src: existingImage.getAttribute('src') ?? '', alt: existingImage.getAttribute('alt') ?? '' } : { src: 'https://dummyimage.com/520x200/000000/FFFFFF.png', alt: '' };
     return [
       '<div class="col-md-6 hidden-sm hidden-xs">',
       `  <img src="${this.escapeAttribute(image.src)}" alt="${this.escapeAttribute(image.alt)}" class="img-responsive pull-right mrgn-tp-lg">`,
