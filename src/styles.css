@@ -402,6 +402,18 @@ p-iftalabel .p-multiselect-label {
   background: color-mix(in srgb, var(--p-primary-color) 16%, var(--p-content-background));
 }
 
+/*Adjust text colour on text buttons with primary backgrounds*/
+@scope (.bg-primary-300, .bg-primary-400) {
+  .p-button-text {
+    color: light-dark(var(--p-primary-700), var(--p-primary-50)) !important;
+  }
+}
+@scope (.bg-primary-500, .bg-primary-600) {
+  .p-button-text {
+    color: light-dark(var(--p-primary-950), var(--p-primary-200)) !important;
+  }
+}
+
 /*Add option to center text in chips and inherit text color*/
 .center-chip {
   display: flex;
@@ -641,6 +653,29 @@ code.custom {
 .p-autocomplete-dropdown {
   border-top: none !important;
   border-right: none !important;
+}
+
+/** Fix for missing primeNG row header styles */
+.p-datatable-tbody > tr > th {
+  border-color: var(--p-datatable-body-cell-border-color);
+  border-style: solid;
+  border-width: 0 0 1px 0;
+  padding: var(--p-datatable-body-cell-padding);
+  text-align: start;
+}
+
+.p-datatable-sm .p-datatable-tbody > tr > th {
+  padding: var(--p-datatable-body-cell-sm-padding);
+}
+
+/** Fix for primeNG node colour preventing links from inheriting the correct colour in dark mode */
+.p-organizationchart-node.text-black,
+.p-organizationchart-node.hover\:text-black:hover {
+  --p-organizationchart-node-color: #000;
+}
+.p-tree-node.text-black,
+.p-tree-node.hover\:text-black:hover {
+  --p-tree-node-color: #000;
 }
 
 .z-50 {
