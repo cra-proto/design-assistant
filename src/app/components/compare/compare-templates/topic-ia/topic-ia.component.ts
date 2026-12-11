@@ -4,8 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { marker } from '@colsen1991/ngx-translate-extract-marker';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
-import { MenuItem, MessageService, TreeDragDropService, TreeNode } from 'primeng/api';
-import { BreadcrumbModule } from 'primeng/breadcrumb';
+import { MessageService, TreeDragDropService, TreeNode } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { InputNumberModule } from 'primeng/inputnumber';
@@ -30,7 +29,7 @@ import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanS
 
 @Component({
   selector: 'aida-topic-ia',
-  imports: [FormsModule, TranslatePipe, BreadcrumbModule, ButtonModule, CheckboxModule, InputNumberModule, MessageModule, ProgressBarModule, TableModule, TreeModule],
+  imports: [FormsModule, TranslatePipe, ButtonModule, CheckboxModule, InputNumberModule, MessageModule, ProgressBarModule, TableModule, TreeModule],
   providers: [TreeDragDropService],
   templateUrl: './topic-ia.component.html',
   styleUrl: './topic-ia.component.css',
@@ -62,7 +61,7 @@ export class TopicIaComponent {
   readonly pagePath = input.required<string>();
   readonly generatedHtml = output<string>();
 
-  protected depth = 3;
+  protected depth = 2;
   protected readonly sectionLimits = TOPIC_PAGE_SECTION_LIMITS;
   protected readonly loading = signal(false);
   protected readonly generating = signal(false);
@@ -99,20 +98,11 @@ export class TopicIaComponent {
     return tree;
   });
   protected readonly existingTopicPage = signal(false);
-  protected readonly parentLinkFound = signal<boolean | null>(null);
   protected readonly error = signal(false);
   protected readonly canonicalUrl = computed(() => {
     const path = this.pagePath();
     return path ? generateUrl(path, 'live') : '';
   });
-  protected readonly breadcrumb = computed<MenuItem[]>(() =>
-    (this.result()?.breadcrumb ?? []).map((item) => ({
-      label: item.label,
-      url: item.url,
-      target: '_blank',
-    })),
-  );
-
   constructor() {
     effect(() => {
       const path = this.pagePath();
@@ -128,7 +118,6 @@ export class TopicIaComponent {
     this.loading.set(true);
     this.progress.set(0);
     this.error.set(false);
-    this.parentLinkFound.set(null);
 
     try {
       const result = await this.topicIaService.buildIaTree(rootUrl, this.depth, {
@@ -137,7 +126,6 @@ export class TopicIaComponent {
         onDone: () => this.progress.set(100),
       });
       this.indexDetectedLevels(result.tree);
-      const parentLinkFound = await this.topicIaService.isLinkedFromBreadcrumbParent(result.breadcrumb, rootUrl);
       this.result.set(result);
       const suggestionTree = this.buildSuggestionTree(
         result.suggestedSections.map((section) => ({
@@ -152,7 +140,6 @@ export class TopicIaComponent {
       this.sortInitialSuggestions(suggestionTree);
       this.applySuggestionStates(suggestionTree);
       this.suggestionTree.set(suggestionTree);
-      this.parentLinkFound.set(parentLinkFound);
       this.saveTopicPagePlan();
     } catch {
       this.error.set(true);
@@ -167,7 +154,8 @@ export class TopicIaComponent {
 
   protected nodeVisits(node: TreeNode<TopicIaNodeData>): string | null {
     const visits = node.data?.visits;
-    return visits === undefined ? null : new Intl.NumberFormat('en-CA').format(visits);
+    const locale = this.translate.currentLang()?.startsWith('fr') ? 'fr-CA' : 'en-CA';
+    return visits === undefined ? null : new Intl.NumberFormat(locale).format(visits);
   }
 
   protected nodeLevel(node: TreeNode<TopicIaNodeData>): number | null {
@@ -439,7 +427,7 @@ export class TopicIaComponent {
       existingTopicPage: this.existingTopicPage(),
       visitsLoaded: result.visitsLoaded,
       breadcrumb: result.breadcrumb.map((item) => ({ ...item })),
-      parentLinkFound: this.parentLinkFound(),
+      parentLinkFound: null,
       brokenLinks: result.brokenLinks.map((item) => ({ ...item })),
       detectedIa: result.tree.map((node) => this.storeDetectedNode(node)),
       sections: this.suggestionTree().map((category) => ({
@@ -459,7 +447,6 @@ export class TopicIaComponent {
       this.detectedLevels = new Map();
       this.existingTopicPage.set(false);
       this.includeHeroImage.set(true);
-      this.parentLinkFound.set(null);
       return;
     }
 
@@ -484,7 +471,6 @@ export class TopicIaComponent {
     this.existingTopicPage.set(plan.existingTopicPage);
     this.applySuggestionStates(suggestionTree);
     this.suggestionTree.set(suggestionTree);
-    this.parentLinkFound.set(plan.parentLinkFound);
     this.result.set({
       rootUrl: plan.rootUrl,
       depth: plan.depth,
@@ -545,7 +531,7 @@ export class TopicIaComponent {
         if (node.children?.length) walk(node.children, level + 1);
       }
     };
-    walk(tree, 1);
+    walk(tree, 0);
     this.detectedLevels = levels;
   }
 

@@ -1,12 +1,33 @@
 <div class="mt-4">
-  <p>{{ 'editPages.templates.topicIa.instructions.create' | translate }}</p>
-  <p>{{ 'editPages.templates.topicIa.instructions.placeholders' | translate }}</p>
-  <p>{{ 'editPages.templates.topicIa.instructions.webPage' | translate }}</p>
+  <ol class="topic-ia-instructions">
+    <li>
+      <p [innerHTML]="'editPages.templates.topicIa.instructions.step1' | translate"></p>
+      <ul>
+        <li>
+          <p [innerHTML]="'editPages.templates.topicIa.instructions.step1Detail' | translate"></p>
+        </li>
+      </ul>
+    </li>
+    <li>
+      <p [innerHTML]="'editPages.templates.topicIa.instructions.step2' | translate"></p>
+      <ul>
+        <li>
+          <p [innerHTML]="'editPages.templates.topicIa.instructions.placeholders' | translate"></p>
+        </li>
+      </ul>
+    </li>
+    <li>
+      <p [innerHTML]="'editPages.templates.topicIa.instructions.step3' | translate"></p>
+    </li>
+    <li>
+      <p [innerHTML]="'editPages.templates.topicIa.instructions.step4' | translate"></p>
+    </li>
+  </ol>
 
   <div class="flex flex-row flex-wrap align-items-end gap-3">
     <div class="flex flex-column gap-1">
       <label class="font-semibold" for="topic-ia-depth">{{ 'editPages.templates.topicIa.depth' | translate }}</label>
-      <p-inputnumber [(ngModel)]="depth" [max]="6" [min]="2" [showButtons]="true" inputId="topic-ia-depth" />
+      <p-inputnumber [(ngModel)]="depth" [max]="6" [min]="1" [showButtons]="true" inputId="topic-ia-depth" />
     </div>
     <p-button [disabled]="!canonicalUrl()" [label]="'editPages.templates.topicIa.getSubpages' | translate" [loading]="loading()" (onClick)="checkIa()" icon="pi pi-sitemap" />
   </div>
@@ -20,18 +41,6 @@
   }
 
   @if (result(); as iaResult) {
-    @if (breadcrumb().length) {
-      <h2>{{ 'editPages.templates.topicIa.breadcrumb' | translate }}</h2>
-      <div class="flex flex-row flex-wrap align-items-center gap-3">
-        <p-breadcrumb [model]="breadcrumb()" />
-        @if (parentLinkFound() === true) {
-          <span class="flex align-items-center gap-2 text-green-600"><i class="pi pi-check-circle"></i>{{ 'editPages.templates.topicIa.parentLinkFound' | translate }}</span>
-        } @else if (parentLinkFound() === false) {
-          <span class="flex align-items-center gap-2 text-red-600"><i class="pi pi-times-circle"></i>{{ 'editPages.templates.topicIa.orphan' | translate }}</span>
-        }
-      </div>
-    }
-
     <h2>{{ 'editPages.templates.topicIa.brokenLinks' | translate }}</h2>
     @if (iaResult.brokenLinks.length) {
       <p-table [value]="iaResult.brokenLinks" size="small" stripedRows>

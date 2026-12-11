@@ -84,7 +84,7 @@ export class TopicIaService {
     options?.onStart?.(state.total);
 
     try {
-      const tree = await this.buildIaTreeInternal([normalizedRoot], depth, undefined, state, brokenLinks, options);
+      const tree = await this.buildIaTreeInternal([normalizedRoot], depth + 1, undefined, state, brokenLinks, options);
       await this.ensureVisitsLoaded();
       this.applyVisits(tree);
       const result: TopicIaResult = {
@@ -110,15 +110,6 @@ export class TopicIaService {
 
   getVisitsForUrl(url: string): number | null {
     return this.getVisits(url);
-  }
-
-  async isLinkedFromBreadcrumbParent(breadcrumb: TopicIaBreadcrumbItem[], pageUrl: string): Promise<boolean | null> {
-    const parentUrl = breadcrumb.at(-1)?.url;
-    if (!parentUrl) return null;
-    const metadata = await this.getPageMetadata(parentUrl);
-    if (metadata.status !== 200) return null;
-    const pageKey = this.normalizeUrl(pageUrl);
-    return metadata.links.some((link) => this.normalizeUrl(link) === pageKey);
   }
 
   private async buildIaTreeInternal(

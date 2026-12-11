@@ -133,3 +133,6 @@
 :host ::ng-deep .topic-hover-amber-600:hover {
   background-color: var(--p-amber-600) !important;
 }
+.topic-ia-instructions p {
+  margin: 0.5rem 0;
+}
