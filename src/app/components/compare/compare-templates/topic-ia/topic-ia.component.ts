@@ -65,7 +65,7 @@ export class TopicIaComponent {
   protected readonly sectionLimits = TOPIC_PAGE_SECTION_LIMITS;
   protected readonly loading = signal(false);
   protected readonly generating = signal(false);
-  protected readonly includeHeroImage = signal(true);
+  protected readonly includeHeroImage = signal(false);
   protected readonly progress = signal(0);
   protected readonly result = signal<TopicIaResult | null>(null);
   protected readonly detectedDisplayTree = computed<TreeNode<TopicIaNodeData>[]>(() => {
@@ -456,7 +456,7 @@ export class TopicIaComponent {
       this.currentSections = new Map();
       this.detectedLevels = new Map();
       this.existingTopicPage.set(false);
-      this.includeHeroImage.set(true);
+      this.includeHeroImage.set(false);
       return;
     }
 
