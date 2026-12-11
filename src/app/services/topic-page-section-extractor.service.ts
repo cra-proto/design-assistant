@@ -52,18 +52,27 @@ export class TopicPageSectionExtractorService {
           return url ? { link, url, key: this.normalizeUrl(url) } : null;
         })
         .filter((item): item is { link: HTMLAnchorElement; url: string; key: string } => !!item);
-      const recognized = resolved.some((item) => sections.get(item.key)?.section === 'doormats');
-      if (!recognized) continue;
+      const recognizedOrders = resolved
+        .map((item) => sections.get(item.key))
+        .filter((item): item is TopicPageCurrentLink => item?.section === 'doormats')
+        .map((item) => item.order);
+      if (!recognizedOrders.length) continue;
+      const orderStart = Math.min(...recognizedOrders);
 
-      for (const item of resolved) {
-        if (sections.has(item.key)) continue;
+      resolved.forEach((item, index) => {
+        const existing = sections.get(item.key);
+        if (existing?.section === 'doormats') {
+          existing.order = orderStart + index;
+          return;
+        }
+        if (existing) return;
         sections.set(item.key, {
           section: 'doormats',
           label: this.cleanText(item.link.textContent) || item.url,
           description: this.legacyDescription(item.link) || undefined,
-          order: this.nextSectionOrder(sections, 'doormats'),
+          order: orderStart + index,
         });
-      }
+      });
     }
   }
 
