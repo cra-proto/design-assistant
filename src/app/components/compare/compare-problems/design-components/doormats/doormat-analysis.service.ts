@@ -12,8 +12,8 @@ import { ProjectCacheService } from '../../../../../services/project-cache.servi
 import { ProjectStateService } from '../../../../../services/project-state.service';
 import { DoormatService } from './doormat.service';
 
+import { extractIntroductionParagraphs } from '../../../../../utilities/html/extract-introduction.util';
 import { hashString } from '../../../../../utilities/html/hash.util';
-import { extractIntroductionParagraphs } from '../../../../../utilities/html/introduction.util';
 import { generatePath, generateUrl } from '../../../../../utilities/html/link.util';
 
 import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.config';

@@ -2,7 +2,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { TranslateService } from '@ngx-translate/core';
 
-import { extractIntroductionParagraphs } from '../utilities/html/introduction.util';
+import { extractIntroductionParagraphs } from '../utilities/html/extract-introduction.util';
 
 import {
   MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE,

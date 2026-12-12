@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { TreeNode } from 'primeng/api';
 
+import { UpdService } from './data-sources/upd.service';
 import { FetchService } from './fetch.service';
 
 export interface TopicIaNodeData {
@@ -67,10 +68,8 @@ interface TopicIaCrawlState {
 @Injectable({ providedIn: 'root' })
 export class TopicIaService {
   private readonly fetchService = inject(FetchService);
+  private readonly updService = inject(UpdService);
   private readonly cache = new Map<string, TopicIaResult>();
-  private readonly visitsByUrl = new Map<string, number>();
-  private readonly visitsByPath = new Map<string, number>();
-  private visitsLoadPromise?: Promise<void>;
   private readonly skipFormsAndPubs = new Set([
     'https://www.canada.ca/en/revenue-agency/services/forms-publications/forms.html',
     'https://www.canada.ca/fr/agence-revenu/services/formulaires-publications/formulaires.html',
@@ -86,7 +85,7 @@ export class TopicIaService {
 
     try {
       const tree = await this.buildIaTreeInternal([normalizedRoot], depth + 1, undefined, state, brokenLinks, options);
-      await this.ensureVisitsLoaded();
+      if (!this.updService.hasData()) await this.updService.fetchData();
       this.applyVisits(tree);
       const result: TopicIaResult = {
         rootUrl: normalizedRoot,
@@ -95,7 +94,7 @@ export class TopicIaService {
         breadcrumb: state.rootBreadcrumb,
         brokenLinks,
         suggestedSections: this.buildSuggestedSections(tree),
-        visitsLoaded: this.visitsByUrl.size > 0,
+        visitsLoaded: this.updService.hasData(),
         crawledAt: new Date().toISOString(),
       };
       this.cache.set(normalizedRoot, result);
@@ -248,35 +247,6 @@ export class TopicIaService {
     }
   }
 
-  private ensureVisitsLoaded(): Promise<void> {
-    this.visitsLoadPromise ??= this.loadVisits();
-    return this.visitsLoadPromise;
-  }
-
-  private async loadVisits(): Promise<void> {
-    try {
-      const response = await fetch(new URL('visits-urls.json', document.baseURI).toString());
-      if (!response.ok) return;
-      const entries: unknown = await response.json();
-      if (!Array.isArray(entries)) return;
-
-      for (const entry of entries) {
-        if (!entry || typeof entry !== 'object') continue;
-        const typed = entry as { url?: unknown; visits?: unknown };
-        if (typeof typed.url !== 'string') continue;
-        const visits = typeof typed.visits === 'number' ? Math.round(typed.visits) : typeof typed.visits === 'string' ? this.parseVisits(typed.visits) : null;
-        if (visits === null) continue;
-        const url = /^https?:\/\//i.test(typed.url) ? typed.url : `https://${typed.url.replace(/^\/+/, '')}`;
-        const normalized = this.normalizeUrl(url);
-        this.visitsByUrl.set(normalized, visits);
-        const path = this.normalizedPath(url);
-        if (path) this.visitsByPath.set(path, visits);
-      }
-    } catch {
-      // Visits improve suggestions but should never prevent the IA crawl from completing.
-    }
-  }
-
   private applyVisits(nodes: TreeNode<TopicIaNodeData>[]): void {
     for (const node of nodes) {
       const visits = this.getVisits(node.data?.url);
@@ -330,25 +300,8 @@ export class TopicIaService {
 
   private getVisits(url?: string): number | null {
     if (!url) return null;
-    const byUrl = this.visitsByUrl.get(this.normalizeUrl(url));
-    if (byUrl !== undefined) return byUrl;
-    const path = this.normalizedPath(url);
-    return path ? (this.visitsByPath.get(path) ?? null) : null;
-  }
-
-  private normalizedPath(url: string): string | null {
-    try {
-      return decodeURIComponent(new URL(this.normalizeUrl(url)).pathname)
-        .replace(/\/$/, '')
-        .toLowerCase();
-    } catch {
-      return null;
-    }
-  }
-
-  private parseVisits(value: string): number | null {
-    const parsed = Number(value.replace(/[^\d.]/g, ''));
-    return Number.isFinite(parsed) ? Math.round(parsed) : null;
+    const visits = this.updService.findVisitsByUrl(this.normalizeUrl(url).replace(/^https?:\/\//i, ''));
+    return visits >= 0 ? visits : null;
   }
 
   private normalizeUrl(url: string): string {
