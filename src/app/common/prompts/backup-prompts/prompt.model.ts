@@ -34,9 +34,7 @@ function markForTranslation() {
   marker('aiPrompt.page.alertRewrite');
   marker('aiPrompt.page.alertExamples');
 
-  marker('aiPrompt.problem.alertsRewrite');
   marker('aiPrompt.problem.alertsProblems');
-  marker('aiPrompt.problem.translateIssueDetails');
 
   marker('aiPrompt.craTerminology.shortForms.payrollDeductions');
   marker('aiPrompt.craTerminology.shortForms.royalAssent');

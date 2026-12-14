@@ -31,11 +31,13 @@ export class AlertsComponent {
   readonly pagePath = input.required<string>();
   readonly preferredModel = input<string>();
   readonly selectAll = input(true);
-  readonly analyzeOnInit = input(false);
+  readonly analysisTrigger = input(0);
   readonly stateChange = output<AlertGuidanceState>();
+  readonly resultsCleared = output<void>();
 
   protected readonly issues = signal<AlertIssue[]>([]);
   protected readonly analysisLoading = signal(false);
+  protected readonly clearingResults = signal(false);
   protected readonly error = signal<string | null>(null);
   private readonly analyzedHtmlHash = signal('');
   private readonly analysisCurrent = signal(false);
@@ -43,7 +45,7 @@ export class AlertsComponent {
   private readonly frenchReportComplete = signal(false);
   private readonly lastFrenchIssues = signal<AlertIssue[]>([]);
   private lastFrenchPagePath = '';
-  private autoAnalysisKey = '';
+  private handledAnalysisTrigger = 0;
   private selectAllInitialized = false;
 
   protected readonly isFrench = computed(() => (this.translate.currentLang() ?? 'en').toLowerCase().startsWith('fr'));
@@ -75,6 +77,7 @@ export class AlertsComponent {
     effect(() => {
       const html = this.sourceHtml();
       const pagePath = this.pagePath();
+      const analysisTrigger = this.analysisTrigger();
       const currentLanguage = this.translate.currentLang();
       const cached = html && pagePath ? this.alertService.getRetainedAnalysis(html, pagePath) : null;
       if (this.lastFrenchPagePath !== pagePath) {
@@ -92,10 +95,9 @@ export class AlertsComponent {
       this.error.set(null);
       untracked(() => this.emitState());
 
-      const autoAnalysisKey = `${pagePath}\u0000${html}`;
-      if (this.analyzeOnInit() && html && cached === null && this.alertCount() > 0 && this.autoAnalysisKey !== autoAnalysisKey) {
-        this.autoAnalysisKey = autoAnalysisKey;
-        untracked(() => void this.analyze());
+      if (analysisTrigger > this.handledAnalysisTrigger) {
+        this.handledAnalysisTrigger = analysisTrigger;
+        if (html && cached === null && this.alertCount() > 0) untracked(() => void this.analyze());
       }
     });
     effect(() => {
@@ -132,6 +134,29 @@ export class AlertsComponent {
       this.emitState();
     } finally {
       this.analysisLoading.set(false);
+      this.emitState();
+    }
+  }
+
+  protected async clearResults(): Promise<void> {
+    if (!this.hasAnalysis() || this.analysisLoading() || this.clearingResults()) return;
+    const pagePath = this.pagePath();
+    this.resultsCleared.emit();
+    this.clearingResults.set(true);
+    this.error.set(null);
+    try {
+      await this.alertService.clearAnalysis(pagePath);
+      if (this.pagePath() !== pagePath) return;
+      this.issues.set([]);
+      this.analyzedHtmlHash.set('');
+      this.analysisCurrent.set(false);
+      this.canonicalReportableIssueCount.set(0);
+      this.frenchReportComplete.set(false);
+      this.lastFrenchIssues.set([]);
+    } catch (error) {
+      this.error.set(error instanceof Error ? error.message : this.translate.instant('problems.alerts.clearError'));
+    } finally {
+      this.clearingResults.set(false);
       this.emitState();
     }
   }

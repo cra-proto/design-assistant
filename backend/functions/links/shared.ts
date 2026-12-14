@@ -5,8 +5,12 @@ export const db = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },
 });
 
+/** Increase when crawl.ts starts storing new fields, so sync.ts recrawls every page once */
+export const CRAWL_VERSION = 2;
+
 export const PAGES = process.env.PAGES_TABLE!;
 export const LINKS = process.env.LINKS_TABLE!;
+export const TASKS = process.env.TASKS_TABLE!;
 export const ORIGIN = 'https://www.canada.ca';
 
 export type LinkKind = 'main' | 'breadcrumb';
@@ -15,6 +19,12 @@ export type PageStatus = 'published' | 'unpublished';
 export interface CrawlJob {
   loc: string; // sitemap URL, including .html
   lastmod: string;
+}
+
+export interface LinkTarget {
+  text: string;
+  hash?: string; // without '#'
+  query?: string; // without '?'
 }
 
 /**
@@ -30,8 +40,17 @@ export function normalizePath(href: string, base: string = ORIGIN): string | nul
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
   if (url.hostname !== 'www.canada.ca') return null;
-  return url.pathname.replace(/\.html$/i, '').replace(/\/+$/, '') || '/';
+  return (url.pathname.replace(/\/content\/canadasite/g, '').replace(/\.html$/i, '').replace(/\/+$/, '') || '/');
 }
+
+/** Normalized path plus the anchor and query string that normalizePath strips */
+export function parseLink(href: string, base: string = ORIGIN): { path: string; hash?: string; query?: string } | null {
+  const path = normalizePath(href, base);
+  if (!path) return null;
+  const url = new URL(href, base);
+  return { path, hash: url.hash.slice(1) || undefined, query: url.search.slice(1) || undefined };
+}
+
 
 export const langOf = (path: string): string => path.split('/')[1] ?? '';
 
@@ -68,8 +87,8 @@ export function outgoingEdges(fromPath: string) {
     TableName: LINKS,
     KeyConditionExpression: 'fromPath = :f',
     ExpressionAttributeValues: { ':f': fromPath },
-    ProjectionExpression: 'fromPath, kindTo, #t',
-    ExpressionAttributeNames: { '#t': 'texts' },
+    ProjectionExpression: 'fromPath, kindTo, links, #pos',
+    ExpressionAttributeNames: { '#pos': 'position' },
   });
 }
 

@@ -1,0 +1,109 @@
+<div class="min-w-min">
+  <div class="sticky-content">
+    <h1 id="wb-cont">{{ 'tasks._title' | translate }}</h1>
+    <p>{{ 'tasks.description' | translate }}{{ 'tasks.description2' | translate }}</p>
+  </div>
+
+  <div [class]="styleCardService.cardStyles()">
+    <div [class.stuck-x]="stuck.stuckX()" [class.stuck-y]="stuck.stuckY()">
+      <p class="sr-only" role="status">
+        @if (taskDetails.isLoading()) {
+          {{ 'tasks.loading' | translate }}
+        }
+      </p>
+      <p-table
+        [globalFilterFields]="filterFields()"
+        [paginator]="displayRows().length > 25"
+        [rows]="50"
+        [rowsPerPageOptions]="rowsPerPageOptions"
+        [scrollable]="false"
+        [sortOrder]="-1"
+        [value]="displayRows()"
+        #dt
+        dataKey="label.en"
+        sortField="ratio"
+        stripedRows
+      >
+        <ng-template #header>
+          <tr>
+            <th [pSortableColumn]="'label.' + projectCache.uiLang()" class="text-xl sticky-table sticky-table-group-header sticky-table-column px-3">
+              <div class="flex justify-content-between gap-2 w-23rem">
+                {{ 'tasks.header.task' | translate }}
+                <p-sortIcon [field]="'label.' + projectCache.uiLang()" />
+              </div>
+            </th>
+            <th class="text-xl border-left-3 sticky-table sticky-table-group-header" pSortableColumn="includedPages.length">
+              <div class="flex justify-content-between gap-2">
+                {{ 'tasks.header.includedPages' | translate }}
+                <p-sortIcon field="includedPages.length" />
+              </div>
+            </th>
+            <th class="text-xl border-left-1 sticky-table sticky-table-group-header" pSortableColumn="missingPages.length">
+              <div class="flex justify-content-between gap-2">
+                {{ 'tasks.header.missingPages' | translate }}
+                <p-sortIcon field="missingPages.length" />
+              </div>
+            </th>
+            <th class="text-xl border-left-1 sticky-table sticky-table-group-header" pSortableColumn="ratio">
+              <div class="flex justify-content-between gap-2">
+                {{ 'tasks.header.ratio' | translate }}
+                <p-sortIcon field="ratio" />
+              </div>
+            </th>
+          </tr>
+        </ng-template>
+
+        <ng-template #body let-row>
+          <tr>
+            <th class="sticky-table sticky-table-column border-bottom-1 border-300 py-2 px-3">
+              <div class="text-left text-xl w-23rem">{{ row.label[projectCache.uiLang()] }}</div>
+            </th>
+
+            @for (pages of [row.includedPages, row.missingPages]; track $index) {
+              <td [class.border-left-1]="!$first" [class.border-left-3]="$first" class="p-0 min-w-min">
+                @if (!$first && taskDetails.isLoading()) {
+                  <div class="flex justify-content-center my-5 px-1">
+                    <i class="pi pi-spin pi-spinner text-2xl" aria-hidden="true"></i>
+                  </div>
+                } @else if (!pages?.length) {
+                  <div class="flex justify-content-center my-5 px-1">
+                    <i class="pi pi-minus text-gray-400 text-2xl"></i>
+                  </div>
+                } @else {
+                  <ul class="m-0 p-2 pl-4">
+                    @for (page of pages; track page.en.path) {
+                      <li class="mb-1">
+                        <span>{{ page[projectCache.uiLang()].h1 }}</span>
+                        <span [aidaTooltip]="page[projectCache.uiLang()].path" class="block text-sm font-medium text-color-secondary">
+                          {{ '/' + page[projectCache.uiLang()].path.split('/').pop() }}
+                        </span>
+                      </li>
+                    }
+                  </ul>
+                }
+              </td>
+            }
+
+            <td class="border-left-1 p-0">
+              <div class="flex justify-content-center my-5 px-1">
+                @if (taskDetails.isLoading()) {
+                  <i class="pi pi-spin pi-spinner text-2xl" aria-hidden="true"></i>
+                } @else if (row.ratio === undefined) {
+                  <i class="pi pi-minus text-gray-400 text-2xl"></i>
+                } @else {
+                  <span class="tabular-nums">{{ row.ratio | percent: '1.0-0' : projectCache.numberLocale() }}</span>
+                }
+              </div>
+            </td>
+          </tr>
+        </ng-template>
+
+        <ng-template #emptymessage>
+          <tr>
+            <td class="text-center p-4" colspan="4">{{ 'tasks.emptyMessage' | translate }}</td>
+          </tr>
+        </ng-template>
+      </p-table>
+    </div>
+  </div>
+</div>

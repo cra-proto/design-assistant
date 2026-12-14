@@ -14,7 +14,7 @@ import { StyleTreeNodeService } from '../../../services/style-treenode.service';
 import { GetChildPagesService } from '../by-children/get-child-urls.service';
 
 import { extractPageData, getBreadcrumb, getLinks } from '../../../utilities/html/extract-content.util';
-import { generatePath, generateUrl, getUrlLang } from '../../../utilities/html/link.util';
+import { generatePath, generateUrl, getUrlLang, normalizeUrl } from '../../../utilities/html/link.util';
 
 import { LangData, PageActions, PageTemplate } from '../../../common/data.model';
 
@@ -109,8 +109,8 @@ export class AddUrlsService {
       .filter(Boolean)
       .map((line) => ({
         original: line,
-        normalized: this.normalizeUrl(line),
-        lang: this.detectUrlLanguage(this.normalizeUrl(line)),
+        normalized: normalizeUrl(line),
+        lang: getUrlLang(normalizeUrl(line)),
       }));
 
     // Step 2: Determine project language
@@ -145,58 +145,12 @@ export class AddUrlsService {
     return { parsedUrls, duplicates, invalidUrls, oppositeLangUrls };
   }
 
-  // Step 0: Normalize incomplete URLs
-  private normalizeUrl(input: string): string {
-    let url = input.trim().split(/[?#]/)[0];
-
-    // Fix domain
-    if (url.match('/content/canadasite')) {
-      url = url.replace('/content/canadasite', '');
-    }
-    if (!url.startsWith('http')) {
-      if (url.startsWith('/en') || url.startsWith('/fr')) {
-        url = 'https://www.canada.ca' + url;
-      } else if (url.startsWith('en') || url.startsWith('fr')) {
-        url = 'https://www.canada.ca/' + url;
-      } else if (url.startsWith('www')) {
-        url = 'https://' + url;
-      } else if (url.startsWith('canada.ca')) {
-        url = 'https://www.' + url;
-      }
-    } else if (url.startsWith('https://canada-preview.adobecqms.net/')) {
-      url = url.replace('https://canada-preview.adobecqms.net/', 'https://www.canada.ca/');
-    }
-
-    // Fix extension
-    if (!url.endsWith('.html') && !url.endsWith('/')) {
-      if (url.endsWith('/en') || url.endsWith('/fr')) {
-        url = url + '.html';
-      }
-      if ((url.includes('/en/') || url.includes('/fr/')) && !url.match(/\.[a-z]{2,4}$/i)) {
-        url = url + '.html';
-      }
-    }
-
-    return url;
-  }
-
-  // Step 0: Detect url language
-  private detectUrlLanguage(url: string): 'en' | 'fr' | null {
-    if (url.includes('/en/') || url.endsWith('/en.html')) {
-      return 'en';
-    }
-    if (url.includes('/fr/') || url.endsWith('/fr.html')) {
-      return 'fr';
-    }
-    return null;
-  }
-
   // Step 0: Detect project language
   private detectProjectLanguage(existingUrls: Set<string>, normalizedUrls: { normalized: string; lang: 'en' | 'fr' | null }[], currentLang: 'en' | 'fr'): 'en' | 'fr' {
     // Priority 1: If project has existing URLs, use their language
     if (existingUrls.size > 0) {
       const firstUrl = Array.from(existingUrls)[0];
-      const existingLang = this.detectUrlLanguage(firstUrl);
+      const existingLang = getUrlLang(firstUrl);
       if (existingLang) return existingLang;
     }
 

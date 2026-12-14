@@ -19,3 +19,11 @@
   border-radius: 4px;
   flex-shrink: 0;
 }
+
+.link-inherit,
+.link-inherit:visited,
+.link-inherit:hover,
+.link-inherit:focus,
+.link-inherit:active {
+  color: inherit;
+}

@@ -6,6 +6,7 @@ export enum AidaLinks {
   ProjectDashboard = '/active-project',
   ProjectSettings = '/active-project/settings',
   ProjectAdd = '/active-project/add-pages',
+  ProjectTasks = '/active-project/tasks',
   ProjectProblems = '/active-project/problems',
   ProjectSearch = '/active-project/search',
   ProjectDiagram = '/active-project/ia-diagram',
@@ -24,7 +25,7 @@ export enum AidaLinks {
   Standalone = '/standalone',
   StandaloneCompare = '/standalone/compare-pages',
   StandaloneScratchPad = '/standalone/scratch-pad',
-  StandaloneRefLinks = '/standalone/referring-links',
+  StandaloneLinkReports = '/standalone/link-reports',
   //Dev
   Dev = '/dev',
   DevMonitoring = '/dev/monitoring',

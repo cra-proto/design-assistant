@@ -1,6 +1,6 @@
 import { BatchGetCommand, GetCommand, QueryCommand, QueryCommandInput } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
-import { db, LinkKind, LINKS, normalizePath, PAGES, pagePk } from './shared';
+import { db, LinkKind, LINKS, LinkTarget, normalizePath, PAGES, pagePk, queryAll, TASKS  } from './shared';
 
 const PAGE_NAMES = { '#p': 'path', '#s': 'status' };
 const PAGE_SIZE = 2000; // fxn url is limited to 6MB so make sure this falls under the limit
@@ -24,13 +24,17 @@ export interface Paged<T> {
 export interface Referrer {
   kind: LinkKind;
   fromPath: string;
-  texts: string[]; // array of link text used by the referring page
+  texts: string[]; // old version: array of link text used by the referring page
+  links: LinkTarget[]; // new version: array of link text, anchors, and query strings
+  position?: number;
 }
 
 export interface OutgoingLink {
   kind: LinkKind;
   toPath: string;
-  texts: string[];
+  texts: string[]; // old version: array of link text used by the page
+  links: LinkTarget[]; // new version: array of link text, anchors, and query strings
+  position?: number;
   state: TargetState;
 }
 
@@ -40,9 +44,31 @@ export interface PairInfo {
   indexed: boolean; // false when the page isn't in the index (yet)
 }
 
+export interface TaskSummary {
+  taskId: string;
+  nameEN: string;
+  nameFR: string;
+  countEN: number;
+  countFR: number;
+}
+
+export interface TaskPage {
+  path: string;
+  lang: string;
+  pairPath?: string;
+  h1?: string;
+  doubleH1?: string;
+}
+
+export interface PageTask {
+  taskId: string;
+  nameEN: string;
+  nameFR: string;
+}
+
 export class BadRequestError extends Error {}
 
-/** Every key attribute in both tables is a string, so a cursor is a base64url JSON object of strings.
+/** Every key attribute in all 3 tables is a string, so a cursor is a base64url JSON object of strings.
   * DynamoDB rejects a key outside the query's own partition, so a tampered cursor can't read other data.
   */
 const encodeCursor = (key?: Record<string, any>) => (key ? Buffer.from(JSON.stringify(key)).toString('base64url') : undefined);
@@ -69,6 +95,10 @@ async function queryPage(input: QueryCommandInput, cursor?: string): Promise<Pag
   } while (key && items.length < PAGE_SIZE);
   return { items, nextCursor: encodeCursor(key) };
 }
+
+/****************************************************************
+ ********** PAGES LOOKUP FUNCTIONS ******************************
+ ****************************************************************/
 
 /** Opposite-language path (or undefined if the path or its pair is unavailable) */
 export async function getPair(path: string): Promise<string | undefined> {
@@ -111,6 +141,28 @@ cursor,
 ));
 }
 
+/** Unpublished pages, oldest to newest. Uses the sparse `unpublished` GSI. */
+export async function getUnpublished(cursor?: string) {
+  return toPageItems(await queryPage(
+    {
+      TableName: PAGES,
+      IndexName: 'unpublished',
+      KeyConditionExpression: 'unpublishedPk = :g',
+      ExpressionAttributeValues: { ':g': 'UNPUBLISHED' },
+    },
+    cursor,
+  ));
+}
+
+/****************************************************************
+ ********** LINKS LOOKUP FUNCTIONS ******************************
+ ****************************************************************/
+
+ /** Reads new `links` items and old `texts`-only items for compatability during update */
+const toLinks = (i: Record<string, any>): LinkTarget[] => i.links ?? ((i.texts ?? []) as string[]).map((text) => ({ text }));
+const toTexts = (links: LinkTarget[]) => [...new Set(links.map((l) => l.text))];
+
+
 /** Referring links for a given path. Defaults to `['main']` but can include both `['main', 'breadcrumb']`. Unpublished pages are not included since their outgoing links are removed. */
 export async function getReferrers(path: string, kinds: LinkKind[] = ['main'], cursor?: string): Promise<Paged<Referrer>> {
    const wanted = LINK_KINDS.filter((k) => kinds.includes(k));
@@ -129,7 +181,14 @@ export async function getReferrers(path: string, kinds: LinkKind[] = ['main'], c
     items: page.items.map((i) => {
       const kindFrom = i.kindFrom as string;
       const split = kindFrom.indexOf('#');
-      return { kind: kindFrom.slice(0, split) as LinkKind, fromPath: kindFrom.slice(split + 1), texts: (i.texts ?? []) as string[] };
+      const links = toLinks(i);
+      return {
+        kind: kindFrom.slice(0, split) as LinkKind,
+        fromPath: kindFrom.slice(split + 1),
+        texts: toTexts(links),
+        links,
+        position: i.position as number | undefined,
+      };
     }),
     nextCursor: page.nextCursor,
   };
@@ -159,28 +218,24 @@ export async function getOutgoing(path: string, cursor?: string): Promise<Paged<
   }
 
   return {
-    items: edges.map((e) => ({
+    items: edges.map((e) => {
+    const links = toLinks(e);
+    return {
       kind: (e.kindTo as string).split('#')[0] as LinkKind,
       toPath: e.toPath as string,
-      texts: (e.texts ?? []) as string[],
+      texts: toTexts(links),
+      links,
+      position: e.position as number | undefined,
       state: (status.get(e.toPath) ?? 'notInSitemap') as TargetState,
-    })),
+    };
+  }),
     nextCursor: page.nextCursor,
   };
 }
 
-/** Unpublished pages, oldest to newest. Uses the sparse `unpublished` GSI. */
-export async function getUnpublished(cursor?: string) {
-  return toPageItems(await queryPage(
-    {
-      TableName: PAGES,
-      IndexName: 'unpublished',
-      KeyConditionExpression: 'unpublishedPk = :g',
-      ExpressionAttributeValues: { ':g': 'UNPUBLISHED' },
-    },
-    cursor,
-  ));
-}
+/****************************************************************
+ ********** SHARED LOOKUP FUNCTIONS ******************************
+ ****************************************************************/
 
 /** Counts matching items without returning them */
 async function countAll(input: QueryCommandInput): Promise<number> {
@@ -222,6 +277,50 @@ export async function getCounts(path: string): Promise<LinkCounts> {
   return { path, referrers, outgoing, breadcrumb, children };
 }
 
+/****************************************************************
+ ********** TASKS LOOKUP FUNCTIONS ******************************
+ ****************************************************************/
+
+ /** Every task with its published page counts, sorted by English name */
+export async function getTasks(cursor?: string): Promise<Paged<TaskSummary>> {
+  const page = await queryPage(
+    { TableName: TASKS, IndexName: 'taskList', KeyConditionExpression: 'listPk = :t', ExpressionAttributeValues: { ':t': 'TASK' } },
+    cursor,
+  );
+  return {
+    items: page.items.map(({ taskId, nameEN, nameFR, countEN, countFR }) => ({ taskId, nameEN, nameFR, countEN, countFR })),
+    nextCursor: page.nextCursor,
+  };
+}
+
+/** Published pages in a task, with H1s and opposite-language paths */
+export async function getTaskPages(taskId: string, cursor?: string): Promise<Paged<TaskPage>> {
+  const page = await queryPage(
+    {
+      TableName: TASKS,
+      KeyConditionExpression: 'pk = :pk AND begins_with(sk, :p)',
+      ExpressionAttributeValues: { ':pk': `TASK#${taskId}`, ':p': 'PAGE#' },
+    },
+    cursor,
+  );
+  return {
+    items: page.items.map(({ path, lang, pairPath, h1, doubleH1 }) => ({ path, lang, pairPath, h1, doubleH1 })),
+    nextCursor: page.nextCursor,
+  };
+}
+
+/** Tasks a published page belongs to */
+export async function getPageTasks(path: string): Promise<PageTask[]> {
+  const items = await queryAll({
+    TableName: TASKS,
+    IndexName: 'byPath',
+    KeyConditionExpression: '#p = :path',
+    ExpressionAttributeNames: { '#p': 'path' },
+    ExpressionAttributeValues: { ':path': path },
+  });
+  return items.map(({ taskId, nameEN, nameFR }) => ({ taskId, nameEN, nameFR }));
+}
+
 /******************************************************************
 * HTTP handler
 * GET ?lookup=referrers&kinds=main|breadcrumb&path=/en/...
@@ -229,9 +328,13 @@ export async function getCounts(path: string): Promise<LinkCounts> {
 * GET ?lookup=unpublished
 * GET ?lookup=counts&path=/en/...   (counts only)
 * POST {"paths": [...]} (up to MAX_BATCH) -> counts for each path
+* GET ?lookup=tasks
+* GET ?lookup=taskPages&taskId=123
+* GET ?lookup=pageTasks&path=/en/...
+* POST {"lookup": "pageTasks", "paths": [...]} -> tasks for each path
 ******************************************************************/
 
-const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished'] as const;
+const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'tasks', 'taskPages', 'pageTasks'] as const;
 type Lookup = (typeof LOOKUPS)[number];
 const MAX_BATCH = 100;
 
@@ -241,7 +344,7 @@ const json = (statusCode: number, body: unknown): APIGatewayProxyResultV2 => ({
   body: JSON.stringify(body),
 });
 
-/** POST { lookup?: 'counts' | 'pairs', paths: string[] }. Invalid paths are listed, not failed. */
+/** POST { lookup?: 'counts' | 'pairs' | 'pageTasks', paths: string[] }. Invalid paths are listed, not failed. */
 async function batchLookup(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
   let body: any;
   try {
@@ -252,7 +355,7 @@ async function batchLookup(event: APIGatewayProxyEventV2): Promise<APIGatewayPro
   }
 
   const kind = body?.lookup ?? 'counts';
-  if (kind !== 'counts' && kind !== 'pairs') return json(400, { error: "lookup must be 'counts' or 'pairs'" });
+  if (kind !== 'counts' && kind !== 'pairs' && kind !== 'pageTasks') return json(400, { error: "lookup must be 'counts' or 'pairs' or 'pageTasks'" });
   const paths: unknown = body?.paths;
   if (!Array.isArray(paths) || !paths.length || paths.length > MAX_BATCH || paths.some((p) => typeof p !== 'string')) {
     return json(400, { error: `paths must be an array of 1-${MAX_BATCH} strings` });
@@ -272,6 +375,15 @@ async function batchLookup(event: APIGatewayProxyEventV2): Promise<APIGatewayPro
       const pairs = await getPairs(unique);
       return json(200, { items: inputs.map(({ input, path }) => ({ input, ...pairs.get(path)! })), invalid });
     }
+    if (kind === 'pageTasks') {
+      const found = new Map<string, PageTask[]>();
+      for (let i = 0; i < unique.length; i += 10) {
+        const chunk = unique.slice(i, i + 10);
+        const results = await Promise.all(chunk.map(getPageTasks));
+        chunk.forEach((p, n) => found.set(p, results[n]));
+      }
+      return json(200, { items: inputs.map(({ input, path }) => ({ input, path, tasks: found.get(path)! })), invalid });
+    }
     const results: LinkCounts[] = [];
     for (let i = 0; i < unique.length; i += 10) {
       results.push(...(await Promise.all(unique.slice(i, i + 10).map(getCounts))));
@@ -289,7 +401,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
   if (method === 'POST') return batchLookup(event);
   if (method !== 'GET') return json(405, { error: 'Method not allowed' });
 
-  const { lookup, path: rawPath, kinds, cursor } = event.queryStringParameters ?? {};
+  const { lookup, path: rawPath, kinds, cursor, taskId } = event.queryStringParameters ?? {};
   if (!lookup || !(LOOKUPS as readonly string[]).includes(lookup)) {
     return json(400, { error: `lookup must be one of: ${LOOKUPS.join(', ')}` });
   }
@@ -297,6 +409,11 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
 
   try {
     if (type === 'unpublished') return json(200, await getUnpublished(cursor));
+    if (type === 'tasks') return json(200, await getTasks(cursor));
+    if (type === 'taskPages') {
+    if (!taskId || !/^\d+$/.test(taskId)) return json(400, { error: 'taskId must be a number' });
+    return json(200, await getTaskPages(taskId, cursor));
+  }
 
     // Accepts a full URL or a path; anything that isn't a www.canada.ca link is rejected
     const path = rawPath ? normalizePath(rawPath) : null;
@@ -314,6 +431,8 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
         if (!requested.length) return json(400, { error: `kinds must include: ${LINK_KINDS.join(', ')}` });
         return json(200, await getReferrers(path, requested, cursor));
       }
+      case 'pageTasks':
+        return json(200, { path, items: await getPageTasks(path) });
       default:
         return json(200, await getOutgoing(path, cursor));
     }

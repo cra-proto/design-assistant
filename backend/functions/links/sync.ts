@@ -1,7 +1,7 @@
 import { SendMessageBatchCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { XMLParser } from 'fast-xml-parser';
-import { batchWrite, CrawlJob, db, LINKS, normalizePath, outgoingKeys, PAGES, pagePk, PageStatus } from './shared';
+import { batchWrite, CRAWL_VERSION, CrawlJob, db, LINKS, normalizePath, outgoingKeys, PAGES, pagePk, PageStatus } from './shared';
 
 const sqs = new SQSClient({});
 const QUEUE_URL = process.env.QUEUE_URL!;
@@ -14,6 +14,7 @@ interface PageRow {
   path: string;
   lastmod?: string;
   status?: PageStatus;
+  crawlVersion?: number;
 }
 
 async function readSitemap(url: string): Promise<CrawlJob[]> {
@@ -33,7 +34,7 @@ async function scanPages(): Promise<PageRow[]> {
     const res = await db.send(
       new ScanCommand({
         TableName: PAGES,
-        ProjectionExpression: '#p, lastmod, #s',
+        ProjectionExpression: '#p, lastmod, #s, crawlVersion',
         ExpressionAttributeNames: { '#p': 'path', '#s': 'status' },
         ExclusiveStartKey: key,
       }),
@@ -86,11 +87,20 @@ export const handler = async () => {
   const known = new Map(pages.map((p) => [p.path, p]));
   const published = pages.filter((p) => p.status === 'published');
 
-  // New, changed, or reappeared after being unpublished
-  const toCrawl = [...sitemap].filter(([path, entry]) => {
+  // 1 = new, changed, or reappeared; 2 = only needs a recrawl for new fields; 0 = up to date
+  const priority = (path: string, entry: CrawlJob): number => {
     const page = known.get(path);
-    return !page || page.status !== 'published' || page.lastmod !== entry.lastmod;
-  }).map(([, entry]) => entry).slice(0, MAX_CRAWL_JOBS);
+    if (!page || page.status !== 'published' || page.lastmod !== entry.lastmod) return 1;
+    return page.crawlVersion !== CRAWL_VERSION ? 2 : 0;
+  };
+
+  // New, changed, or reappeared after being unpublished
+  const toCrawl = [...sitemap]
+    .map(([path, entry]) => ({ entry, priority: priority(path, entry) }))
+    .filter(({ priority }) => priority > 0)
+    .sort((a, b) => a.priority - b.priority)
+    .map(({ entry }) => entry)
+    .slice(0, MAX_CRAWL_JOBS);
 
   // Published in our table but gone from the sitemap. Already-unpublished pages are ignored.
   const toUnpublish = published.filter((p) => !sitemap.has(p.path));

@@ -12,6 +12,7 @@ import { DesignComponentsComponent } from './design-components/design-components
 import { htmlProcessingResult } from '../../../services/html-normalization.service';
 import { CompareService } from '../../../views/tasks/compare-versions/compare-versions.service';
 import { AlertService } from './design-components/alerts/alert.service';
+import { DoormatAnalysisService } from './design-components/doormats/doormat-analysis.service';
 
 import { environment } from '../../../../environments/environment';
 
@@ -24,6 +25,7 @@ import { environment } from '../../../../environments/environment';
 export class CompareProblemsComponent {
   private readonly translate = inject(TranslateService);
   private readonly alertService = inject(AlertService);
+  private readonly doormatAnalysisService = inject(DoormatAnalysisService);
   private readonly compareService = inject(CompareService);
   protected readonly production = environment.production;
   private autoOpenedReportKey = '';
@@ -42,13 +44,14 @@ export class CompareProblemsComponent {
     effect(() => {
       const html = (this.afterContent() ?? this.beforeContent())?.html ?? '';
       const pagePath = this.compareService.selectedPage();
-      const report = html && pagePath ? this.alertService.getRetainedAnalysis(html, pagePath) : null;
-      if (!report) {
+      const alertReport = html && pagePath ? this.alertService.getRetainedAnalysis(html, pagePath) : null;
+      const doormatReport = html && pagePath ? this.doormatAnalysisService.getRetainedAnalysis(html, pagePath) : null;
+      if (!alertReport && !doormatReport) {
         this.autoOpenedReportKey = '';
         return;
       }
 
-      const reportKey = `${pagePath}\u0000${report.analyzedAt}`;
+      const reportKey = `${pagePath}\u0000${alertReport?.analyzedAt ?? ''}\u0000${doormatReport?.analyzedAt ?? ''}`;
       if (reportKey === this.autoOpenedReportKey) return;
       this.autoOpenedReportKey = reportKey;
       this.openPanel('components');

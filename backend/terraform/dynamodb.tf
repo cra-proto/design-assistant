@@ -164,11 +164,64 @@ resource "aws_dynamodb_table" "links" {
     hash_key        = "toPath"
     range_key       = "kindFrom"
     projection_type    = "INCLUDE"
-    non_key_attributes = ["texts"]
+     non_key_attributes = ["texts", "links", "position"]
   }
 
   # No point-in-time recovery: edges can be rebuilt by recrawling
 
+  tags = {
+    Environment = var.environment
+    Project     = var.app_name
+  }
+}
+
+# Table #6 - Tasks (task metadata (sk = META) + task-page membership (sk = PAGE#<path>), synced from Airtable)
+resource "aws_dynamodb_table" "tasks" {
+  name         = "${var.app_name}-tasks"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "pk"
+  range_key    = "sk"
+
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+  attribute {
+    name = "path"
+    type = "S"
+  }
+  attribute {
+    name = "listPk"
+    type = "S"
+  }
+  attribute {
+    name = "nameEN"
+    type = "S"
+  }
+
+  # Page -> tasks (only membership items have path)
+  global_secondary_index {
+    name               = "byPath"
+    hash_key           = "path"
+    range_key          = "pk"
+    projection_type    = "INCLUDE"
+    non_key_attributes = ["taskId", "nameEN", "nameFR"]
+  }
+
+  # All tasks for the dropdown (only META items have listPk)
+  global_secondary_index {
+    name               = "taskList"
+    hash_key           = "listPk"
+    range_key          = "nameEN"
+    projection_type    = "INCLUDE"
+    non_key_attributes = ["taskId", "nameFR", "countEN", "countFR"]
+  }
+
+  # No point-in-time recovery: rebuilt from Airtable on every sync
   tags = {
     Environment = var.environment
     Project     = var.app_name

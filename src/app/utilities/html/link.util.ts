@@ -43,6 +43,39 @@ export function normalizePath(path: string): string {
   return `${clean}.html`;
 }
 
+/** Cleans up URL inputs so we only get Canada.ca URLs */
+export function normalizeUrl(input: string): string {
+  let url = input.trim().split(/[?#]/)[0];
+
+  // Fix domain
+  url = url.replaceAll('/content/canadasite', '');
+  if (!url.startsWith('http')) {
+    if (url.startsWith('/en') || url.startsWith('/fr')) {
+      url = 'https://www.canada.ca' + url;
+    } else if (url.startsWith('en') || url.startsWith('fr')) {
+      url = 'https://www.canada.ca/' + url;
+    } else if (url.startsWith('www')) {
+      url = 'https://' + url;
+    } else if (url.startsWith('canada.ca')) {
+      url = 'https://www.' + url;
+    }
+  } else if (url.startsWith('https://canada-preview.adobecqms.net/')) {
+    url = url.replace('https://canada-preview.adobecqms.net/', 'https://www.canada.ca/');
+  }
+
+  // Fix extension
+  if (!url.endsWith('.html') && !url.endsWith('/')) {
+    if (url.endsWith('/en') || url.endsWith('/fr')) {
+      url = url + '.html';
+    }
+    if ((url.includes('/en/') || url.includes('/fr/')) && !url.match(/\.[a-z]{2,4}$/i)) {
+      url = url + '.html';
+    }
+  }
+
+  return url;
+}
+
 /** Generate a URL for a specific version:
  *
  ** live (Canada.ca)

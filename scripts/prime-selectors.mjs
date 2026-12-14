@@ -21,6 +21,7 @@ export const PRIMENG_SELECTORS = {
     DividerModule: ['p-divider'],
     DrawerModule: ['p-drawer'],
     FieldsetModule: ['p-fieldset'],
+    FileUploadModule: ['p-fileupload'],
     IconFieldModule: ['p-iconfield'],
     IftaLabelModule: ['p-iftalabel'],
     InputGroupModule: ['p-inputgroup'],

@@ -486,9 +486,9 @@ resource "aws_iam_role_policy" "lambda_s3_policy" {
   })
 }
 
-# -------------------------------------------------------------------------------------
-# Referring link & page DB: scheduled sitemap sync & SQS crawl worker to run in backend
-# -------------------------------------------------------------------------------------
+# -----------------------------------------------------------------------------------------------
+# Referring link, page, and tasks DB: scheduled sitemap sync & SQS crawl worker to run in backend
+# -----------------------------------------------------------------------------------------------
 
 # Crawl queue with a dead-letter queue for pages that keep failing
 resource "aws_sqs_queue" "links_dlq" {
@@ -532,6 +532,8 @@ resource "aws_iam_role_policy" "lambda_links_policy" {
           "${aws_dynamodb_table.pages.arn}/index/*",
           aws_dynamodb_table.links.arn,
           "${aws_dynamodb_table.links.arn}/index/*",
+          aws_dynamodb_table.tasks.arn,
+          "${aws_dynamodb_table.tasks.arn}/index/*",
         ]
       },
       {
@@ -548,7 +550,7 @@ resource "aws_iam_role_policy" "lambda_links_policy" {
   })
 }
 
-# Sync Lambda: diffs the sitemap against the pages table and queues crawl jobs
+# Pages & Links Sync Lambda: diffs the sitemap against the pages table and queues crawl jobs
 resource "aws_lambda_function" "links_sync" {
   filename         = "${path.module}/../functions/links/lambda.zip"
   function_name    = "${var.app_name}-${var.environment}-links-sync"
@@ -569,6 +571,29 @@ resource "aws_lambda_function" "links_sync" {
       MAX_CRAWL_JOBS = "5000" # TODO: Review costs before increasing this further
     }
   }
+}
+
+# Task Sync Lambda: retrieves data from airtable, keeping only published pages
+resource "aws_lambda_function" "tasks_sync" {
+  filename         = "${path.module}/../functions/links/lambda.zip"
+  function_name    = "${var.app_name}-${var.environment}-tasks-sync"
+  role             = aws_iam_role.lambda_role.arn
+  handler          = "sync-tasks.handler"
+  source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
+  runtime          = "nodejs22.x"
+  timeout          = 900
+  memory_size      = 512
+
+  environment {
+    variables = {
+      PAGES_TABLE      = aws_dynamodb_table.pages.name
+      TASKS_TABLE      = aws_dynamodb_table.tasks.name
+      SECRET_NAME      = "prod/design-assistant/api-keys"
+      MAX_REMOVE_RATIO = "0.1"
+    }
+  }
+
+  depends_on = [aws_iam_role_policy.lambda_links_policy]
 }
 
 # Crawl worker: fetches one page, extracts hreflang pair and links, writes to DynamoDB
@@ -604,10 +629,16 @@ resource "aws_lambda_event_source_mapping" "links_crawl" {
   depends_on = [aws_iam_role_policy.lambda_links_policy]
 }
 
-# Schedule: daily at 07:00 UTC
+locals {
+  # Tables are shared, so only one environment runs the scheduled syncs
+  run_schedules = var.environment == "production"
+}
+
+# Pages & Links Schedule: daily at 07:00 UTC
 resource "aws_cloudwatch_event_rule" "links_sync" {
   name                = "${var.app_name}-${var.environment}-links-sync"
   schedule_expression = "cron(0 7 * * ? *)"
+  state               = local.run_schedules ? "ENABLED" : "DISABLED"
 }
 
 resource "aws_cloudwatch_event_target" "links_sync" {
@@ -623,8 +654,28 @@ resource "aws_lambda_permission" "links_sync_schedule" {
   source_arn    = aws_cloudwatch_event_rule.links_sync.arn
 }
 
+# Tasks Schedule: daily at 11:00 UTC, 4 hours after the pages & links crawl
+resource "aws_cloudwatch_event_rule" "tasks_sync" {
+  name                = "${var.app_name}-${var.environment}-tasks-sync"
+  schedule_expression = "cron(0 11 * * ? *)"
+  state               = local.run_schedules ? "ENABLED" : "DISABLED"
+}
+
+resource "aws_cloudwatch_event_target" "tasks_sync" {
+  rule = aws_cloudwatch_event_rule.tasks_sync.name
+  arn  = aws_lambda_function.tasks_sync.arn
+}
+
+resource "aws_lambda_permission" "tasks_sync_schedule" {
+  statement_id  = "AllowEventBridgeInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.tasks_sync.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.tasks_sync.arn
+}
+
 # -------------------------------------------------------------------------------------
-# Referring link & page DB: readonly lookups for front end
+# Referring link, page, and task DB: readonly lookups for front end
 # -------------------------------------------------------------------------------------
 
 # Dedicated read-only role, separate from the shared lambda_role
@@ -667,6 +718,8 @@ resource "aws_iam_role_policy" "links_api_policy" {
           "${aws_dynamodb_table.pages.arn}/index/*",
           aws_dynamodb_table.links.arn,
           "${aws_dynamodb_table.links.arn}/index/*",
+          aws_dynamodb_table.tasks.arn,
+          "${aws_dynamodb_table.tasks.arn}/index/*",
         ]
       }
     ]
@@ -687,6 +740,7 @@ resource "aws_lambda_function" "links_api" {
     variables = {
       PAGES_TABLE = aws_dynamodb_table.pages.name
       LINKS_TABLE = aws_dynamodb_table.links.name
+      TASKS_TABLE = aws_dynamodb_table.tasks.name
     }
   }
 }
@@ -723,3 +777,8 @@ output "links_api_function_url" {
   description = "Direct Lambda Function URL for link lookups"
   value       = aws_lambda_function_url.links_api.function_url
 }
+
+# -------------------------------------------------------------------------------------
+# Task DB: table synced from Airtable
+# -------------------------------------------------------------------------------------
+

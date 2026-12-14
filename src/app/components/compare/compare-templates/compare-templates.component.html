@@ -1,0 +1,12 @@
+<p class="mt-0">{{ 'editPages.templates.description' | translate }}</p>
+
+<div [attr.aria-label]="'editPages.templates._title' | translate" class="flex flex-row flex-wrap gap-4" role="radiogroup">
+  <div class="flex flex-row align-items-center gap-2">
+    <p-radiobutton value="topic" [(ngModel)]="selectedTemplate" inputId="template-topic" name="page-template" />
+    <label class="cursor-pointer font-semibold" for="template-topic">{{ 'editPages.templates.topic' | translate }}</label>
+  </div>
+</div>
+
+@if (selectedTemplate === 'topic') {
+  <aida-topic-ia [pagePath]="pagePath()" [sourceHtml]="sourceHtml()" (generatedHtml)="generatedHtml.emit($event)" />
+}

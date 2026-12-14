@@ -1,0 +1,157 @@
+@if (!sourceHtml() && !hasAnalysis()) {
+  <p-message [text]="'problems.doormats.noPage' | translate" severity="info" />
+} @else if (sourceHtml() && !analysis()?.summaries?.length) {
+  <p-message [text]="'problems.doormats.noneFound' | translate" severity="info" />
+} @else {
+  @if (sourceHtml()) {
+    <p class="mt-0">{{ 'problems.doormats.found' | translate: { count: analysis()!.summaries.length } }}</p>
+  } @else {
+    <p-message [text]="'problems.doormats.savedReport' | translate" severity="info" />
+  }
+
+  @if (findings().length) {
+    <div class="doormat-sections">
+      @for (section of reportSections(); track section.sectionIndex) {
+        <section class="doormat-section">
+          <header class="doormat-section-header">
+            <h4>{{ 'problems.doormats.sectionHeading' | translate: { number: section.sectionIndex, title: section.sectionTitle } }}</h4>
+            <span class="doormat-count">{{ 'problems.doormats.sectionCount' | translate: { count: section.doormatCount } }}</span>
+          </header>
+
+          <div class="doormat-subsection">
+            <h5>{{ 'problems.doormats.sectionIssuesHeading' | translate }}</h5>
+            @if (section.sectionFindings.length) {
+              <p-table [value]="section.sectionFindings" styleClass="p-datatable-sm doormat-table">
+                <ng-template pTemplate="header">
+                  <tr>
+                    <th class="include-col">{{ 'problems.doormats.include' | translate }}</th>
+                    <th class="severity-col">{{ 'problems.doormats.severityLabel' | translate }}</th>
+                    <th>{{ 'problems.doormats.problem' | translate }}</th>
+                    <th>{{ 'problems.doormats.evidence' | translate }}</th>
+                    <th>{{ 'problems.doormats.recommendation' | translate }}</th>
+                  </tr>
+                </ng-template>
+                <ng-template let-finding pTemplate="body">
+                  <tr class="doormat-section-issue-row">
+                    <td class="include-col">
+                      <p-checkbox
+                        [ariaLabel]="'problems.doormats.include' | translate"
+                        [binary]="true"
+                        [disabled]="finding.severity === 'OK' || displayLoading() || savingIncludes() || clearingResults()"
+                        [ngModel]="finding.include"
+                        (ngModelChange)="onIncludeToggle(finding, $event)"
+                      />
+                    </td>
+                    <td class="severity-col">
+                      <span [ngClass]="severityClass(finding.severity)" class="chip">{{ severityI18nKey(finding.severity) | translate }}</span>
+                    </td>
+                    <td>{{ issueLabel(finding) }}</td>
+                    <td>
+                      @if (finding.evidenceItems?.length) {
+                        <ul class="length-evidence-list">
+                          @for (item of finding.evidenceItems; track item.doormatIndex) {
+                            <li>
+                              <span>{{ 'problems.doormats.doormatNumber' | translate: { number: item.doormatIndex } }}:</span>
+                              @for (metric of item.metricParts; track metric.metric) {
+                                <span [ngClass]="severityClass(metric.severity)" class="chip length-evidence-metric">{{ metric.metric }}</span>
+                              }
+                            </li>
+                          }
+                        </ul>
+                      } @else {
+                        {{ evidence(finding) }}
+                      }
+                    </td>
+                    <td class="recommendation-cell">{{ recommendation(finding) }}</td>
+                  </tr>
+                </ng-template>
+              </p-table>
+            } @else {
+              <p class="empty-subsection">{{ 'problems.doormats.noSectionIssues' | translate }}</p>
+            }
+          </div>
+
+          <div class="doormat-subsection">
+            <h5>{{ 'problems.doormats.doormatIssuesHeading' | translate }}</h5>
+            @if (section.doormatFindings.length) {
+              <p-table [value]="section.doormatFindings" styleClass="p-datatable-sm doormat-table">
+                <ng-template pTemplate="header">
+                  <tr>
+                    <th class="include-col">{{ 'problems.doormats.include' | translate }}</th>
+                    <th class="doormat-number-col">{{ 'problems.doormats.numberLabel' | translate }}</th>
+                    <th>{{ 'problems.doormats.doormatLabel' | translate }}</th>
+                    <th class="severity-col">{{ 'problems.doormats.severityLabel' | translate }}</th>
+                    <th>{{ 'problems.doormats.problem' | translate }}</th>
+                    <th>{{ 'problems.doormats.evidence' | translate }}</th>
+                    <th>{{ 'problems.doormats.recommendation' | translate }}</th>
+                  </tr>
+                </ng-template>
+                <ng-template let-finding pTemplate="body">
+                  <tr>
+                    <td class="include-col">
+                      <p-checkbox
+                        [ariaLabel]="'problems.doormats.include' | translate"
+                        [binary]="true"
+                        [disabled]="finding.severity === 'OK' || displayLoading() || savingIncludes() || clearingResults()"
+                        [ngModel]="finding.include"
+                        (ngModelChange)="onIncludeToggle(finding, $event)"
+                      />
+                    </td>
+                    <td class="doormat-number-col">
+                      <div>{{ doormatNumber(finding) ?? '—' }}</div>
+                      @if (destinationMeta(finding); as meta) {
+                        <div class="destination-meta">({{ meta }})</div>
+                      }
+                    </td>
+                    <td>{{ location(finding) }}</td>
+                    <td class="severity-col">
+                      <span [ngClass]="severityClass(finding.severity)" class="chip">{{ severityI18nKey(finding.severity) | translate }}</span>
+                    </td>
+                    <td>{{ issueLabel(finding) }}</td>
+                    <td>{{ evidence(finding) }}</td>
+                    <td class="recommendation-cell">{{ recommendation(finding) }}</td>
+                  </tr>
+                </ng-template>
+              </p-table>
+            } @else {
+              <p class="empty-subsection">{{ 'problems.doormats.noDoormatIssues' | translate }}</p>
+            }
+          </div>
+        </section>
+      }
+    </div>
+  } @else if (hasAnalysis() && !error() && !hasHiddenFrenchIssues()) {
+    <p-message [text]="'problems.doormats.noIssuesFullAnalysis' | translate" severity="success" />
+  } @else if (!error()) {
+    <p-message [text]="'problems.doormats.runAnalysis' | translate" severity="info" />
+  }
+
+  @if (error()) {
+    <p-message [text]="error()!" severity="error" />
+  }
+  @if (usedLocalFallback()) {
+    <p-message [text]="'problems.doormats.localFallback' | translate" severity="warn" />
+  }
+  @if (!usedLocalFallback() && failedModelSectionIndexes().length) {
+    <p-message [text]="'problems.doormats.partialFallback' | translate: { sections: failedModelSectionIndexes().join(', ') }" severity="warn" />
+  }
+  @if (translationUnavailable()) {
+    <p-message [text]="'problems.doormats.translationUnavailable' | translate" severity="warn" />
+  }
+  @if (displayLoading()) {
+    <div class="flex justify-content-center mt-3"><p-progressspinner /></div>
+  }
+
+  <div class="doormat-actions">
+    @if (hasAnalysis()) {
+      <p-button [disabled]="displayLoading() || savingIncludes() || clearingResults()" [label]="'problems.clearResults' | translate" (click)="clearResults()" icon="pi pi-trash" severity="secondary" />
+    }
+    <p-button
+      [disabled]="displayLoading() || savingIncludes() || clearingResults() || !sourceHtml()"
+      [label]="(hasAnalysis() ? 'problems.doormats.reanalyze' : 'problems.doormats.analyze') | translate"
+      [severity]="!hasAnalysis() || !analysisCurrent() ? 'primary' : 'secondary'"
+      (click)="analyze()"
+      icon="pi pi-refresh"
+    />
+  </div>
+}

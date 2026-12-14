@@ -38,6 +38,7 @@ export const DOORMATS = {
   iaDiagram: { path: AidaLinks.ProjectDiagram, titleKey: 'iaDiagram._title', descriptionKey: 'iaDiagram.description', icon: 'lan' },
   inventory: { path: AidaLinks.ProjectInventory, titleKey: 'inventory._title', descriptionKey: 'inventory.description', icon: 'checklist_rtl' },
   metadata: { path: AidaLinks.ProjectMetadata, titleKey: 'metadata._nav', descriptionKey: 'metadata.description', icon: 'source' },
+  tasks: { path: AidaLinks.ProjectTasks, titleKey: 'tasks._nav', descriptionKey: 'tasks.description', icon: 'task', hideInProd: true },
   exportPages: { path: AidaLinks.ProjectExport, titleKey: 'exportPages._title', descriptionKey: 'exportPages.description', icon: 'drive_folder_upload' },
   editPages: { path: AidaLinks.ProjectEdit, titleKey: 'editPages._title', descriptionKey: 'editPages.description', icon: 'auto_fix_high' },
   compare: { path: AidaLinks.ProjectCompare, titleKey: 'compare._title', descriptionKey: 'compare.description', icon: 'library_books' },
@@ -56,7 +57,7 @@ export const DOORMATS = {
   //Standalone
   standaloneCompare: { path: AidaLinks.StandaloneCompare, titleKey: 'compare._title', descriptionKey: 'compare.description' },
   scratchPad: { path: AidaLinks.StandaloneScratchPad, titleKey: 'scratchPad._title', descriptionKey: 'scratchPad.description' },
-  refLinks: { path: AidaLinks.StandaloneRefLinks, titleKey: 'refLinks._title', descriptionKey: 'refLinks.description', hideInProd: true },
+  refLinks: { path: AidaLinks.StandaloneLinkReports, titleKey: 'linkReports._title', descriptionKey: 'linkReports.description', hideInProd: true },
   //Dev
   monitoring: { path: AidaLinks.DevMonitoring, titleKey: 'dev.monitoring._title', descriptionKey: 'dev.monitoring.description' },
   colors: { path: AidaLinks.DevColours, titleKey: 'dev.colors._title', descriptionKey: 'dev.colors.description' },

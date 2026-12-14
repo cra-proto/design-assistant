@@ -80,4 +80,13 @@ Preserve HTML tags and attributes, URLs, code, placeholders, CSS classes, ARIA a
   }
 }`,
   },
+  [ToolsPromptKey.LinkText]: {
+    role: RoleKey.None,
+    task: `You judge if a link label matches its destination page.
+Use ONLY the provided extracted fields (h1,h2,h3, meta description,bodyPreview).
+Consider abbreviations and synonyms.`,
+    rubric: [RubricKey.NoCommentary],
+    output: OutputKey.Json,
+    jsonSchema: `{"verdict":"match|mismatch|uncertain","confidence":0..1}`,
+  },
 };

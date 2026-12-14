@@ -50,12 +50,11 @@ export class StyleTreeNodeService {
   }
 
   bgColorsLight: string[] = [
-    'surface-0 hover:bg-primary-50',
     'bg-primary-50 hover:bg-primary-100',
     'bg-primary-100 hover:bg-primary-200',
     'bg-primary-200 hover:bg-primary-300',
     'bg-primary-300 hover:bg-primary-400',
-    'bg-primary-400 hover:bg-primary-500',
+    'bg-primary-400 hover:bg-primary-500 hover:text-white',
     'bg-primary-500 hover:bg-primary-600 text-white',
     'bg-primary-600 hover:bg-primary-700 text-white',
     'bg-primary-700 hover:bg-primary-800 text-white',
@@ -63,12 +62,11 @@ export class StyleTreeNodeService {
   ];
 
   bgColorsDark: string[] = [
-    'surface-0 hover:bg-primary-900',
     'bg-primary-900 hover:bg-primary-800',
     'bg-primary-800 hover:bg-primary-700',
     'bg-primary-700 hover:bg-primary-600',
     'bg-primary-600 hover:bg-primary-500',
-    'bg-primary-500 hover:bg-primary-400',
+    'bg-primary-500 hover:bg-primary-400 hover:text-black',
     'bg-primary-400 hover:bg-primary-300 text-black',
     'bg-primary-300 hover:bg-primary-200 text-black',
     'bg-primary-200 hover:bg-primary-100 text-black',
@@ -91,7 +89,7 @@ export class StyleTreeNodeService {
   contextStylesDark: Record<NodeContext, string> = {
     new: 'bg-green-900 hover:bg-green-800 border-dashed text-white',
     rot: 'bg-red-900 hover:bg-red-800 border-dashed text-white',
-    move: 'bg-yellow-800 hover:bg-yellow-800 border-dashed text-black',
+    move: 'bg-yellow-800 hover:bg-yellow-800 border-dashed text-white',
     navChild: 'bg-blue-900 hover:bg-blue-800 border-dashed text-white',
     navChildTemp: 'surface-100 hover:surface-200 border-dashed text-white',
     template: 'surface-100 hover:surface-200 text-white',

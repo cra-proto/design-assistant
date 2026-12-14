@@ -11,6 +11,8 @@ import { ProjectStateService } from '../../services/project-state.service';
 import { CompareService } from '../../views/tasks/compare-versions/compare-versions.service';
 import { AlertRewriteOrchestratorService } from './compare-problems/design-components/alerts/alert-rewrite-orchestrator.service';
 import { AlertService } from './compare-problems/design-components/alerts/alert.service';
+import { DoormatAnalysisService } from './compare-problems/design-components/doormats/doormat-analysis.service';
+import { DoormatRewriteOrchestratorService } from './compare-problems/design-components/doormats/doormat-rewrite-orchestrator.service';
 
 import { AidaLinks } from '../../common/aidaLinks.config';
 
@@ -33,6 +35,8 @@ export class CompareAiService {
   private readonly openRouterService = inject(OpenRouterService);
   private readonly alertService = inject(AlertService);
   private readonly alertRewriteOrchestrator = inject(AlertRewriteOrchestratorService);
+  private readonly doormatAnalysis = inject(DoormatAnalysisService);
+  private readonly doormatRewriteOrchestrator = inject(DoormatRewriteOrchestratorService);
 
   public async sendToAI() {
     //Snapshot of current before & after version
@@ -60,6 +64,8 @@ export class CompareAiService {
     try {
       let response: string;
       let fallbackCount = 0;
+      let frozenDoormatIndexes: number[] = [];
+      let unchangedDoormatIndexes: number[] = [];
       if (promptKey === 'AlertRewrite') {
         const selectedPageLanguage = this.projectCache.selectedLang();
         if (this.alertService.getRetainedAnalysis(initialAfter.html, pagePath) === null) {
@@ -77,6 +83,24 @@ export class CompareAiService {
         });
         response = rewriteResult.formattedHtml;
         fallbackCount = rewriteResult.fallbackNotices.length;
+      } else if (promptKey === 'Doormats') {
+        let report = this.doormatAnalysis.getRetainedAnalysis(initialAfter.html, pagePath);
+        if (!report?.isCurrent) {
+          await this.doormatAnalysis.analyze(initialAfter.html, pagePath, initialAfter.url, this.compareService.selectedModel(), true, initialAfter.version);
+          report = this.doormatAnalysis.getRetainedAnalysis(initialAfter.html, pagePath);
+        }
+        if (!report?.isCurrent) throw new Error('A current topic doormat issue report is required before rewriting.');
+        const rewriteResult = await this.doormatRewriteOrchestrator.generateRecommendations({
+          html: initialAfter.html,
+          issues: report.issues,
+          preferredModel: this.compareService.selectedModel(),
+          pageUrl: initialAfter.url,
+          sourceVersion: initialAfter.version,
+          includeExamples: true,
+        });
+        response = rewriteResult.formattedHtml;
+        frozenDoormatIndexes = rewriteResult.frozenBrokenLinkIndexes;
+        unchangedDoormatIndexes = rewriteResult.unchangedRequiredIndexes;
       } else {
         response = await this.openRouterService.getTextFromAI(prompt, JSON.stringify(initialAfter.html), this.compareService.selectedModel()); // note: this can take up to 5 min
       }
@@ -112,6 +136,22 @@ export class CompareAiService {
           severity: 'warn',
           summary: this.translate.instant('alertRewrite.fallback.summary'),
           detail: this.translate.instant('alertRewrite.fallback.detail', { count: fallbackCount }),
+          life: 8000,
+        });
+      }
+      if (frozenDoormatIndexes.length) {
+        this.messageService.add({
+          severity: 'warn',
+          summary: this.translate.instant('doormatRewrite.frozen.summary'),
+          detail: this.translate.instant('doormatRewrite.frozen.detail', { indexes: frozenDoormatIndexes.join(', ') }),
+          life: 8000,
+        });
+      }
+      if (unchangedDoormatIndexes.length) {
+        this.messageService.add({
+          severity: 'warn',
+          summary: this.translate.instant('doormatRewrite.unchanged.summary'),
+          detail: this.translate.instant('doormatRewrite.unchanged.detail', { indexes: unchangedDoormatIndexes.join(', ') }),
           life: 8000,
         });
       }

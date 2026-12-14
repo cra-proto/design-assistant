@@ -355,8 +355,8 @@
                     <p-iftalabel>
                       <textarea
                         [(ngModel)]="prompt.promptText.task"
-                        [autoResize]="prompt.enumKey !== 'AlertsProblems'"
-                        [class.prompt-content-sized]="prompt.enumKey === 'AlertsProblems'"
+                        [autoResize]="!isLongProblemPrompt(prompt.enumKey)"
+                        [class.prompt-content-sized]="isLongProblemPrompt(prompt.enumKey)"
                         [id]="prompt.enumKey + '_task'"
                         (ngModelChange)="updateDiff()"
                         fluid

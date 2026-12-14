@@ -62,10 +62,27 @@ export interface LinkData {
   query?: string;
 }
 
+export interface LinkContext {
+  source: 'canada' | 'anchor' | 'external';
+  title: string | null; // H1 or section heading or <title>
+  intro: string | null; // "lead" / first meaningful paragraph / meta description
+  contentText?: string | null; // optional fuller text (externals)
+  titleSource?: 'main>h1' | 'document h1' | 'h1' | 'title' | 'anchorHeading' | 'anchorText' | '2ndH1';
+  introSource?: 'gc-lead' | 'lead' | 'pagetagline' | 'p.lead' | 'firstMeaningfulPBeforeH2' | 'firstMeaningfulP' | 'metaDescription' | 'firstParas' | 'anchorSectionP' | null;
+  anchorMeta?: { id?: string; headingTag?: string };
+}
+
+export function stringToDoc(html: string): Document {
+  return new DOMParser().parseFromString(html, 'text/html');
+}
+
+/** Remove extra white space from a string */
+export function removeExtraWhiteSpace(text?: string): string {
+  return (text ?? '').replace(/[ \t\r\n\f]+/g, ' ').replace(/^ | $/g, '');
+}
+
 /** Extracts data from an HTML document */
 export async function extractPageData(doc: Document, url: string): Promise<PageMetadata> {
-  const removeExtraWhiteSpace = (s: string | null | undefined) => (s ?? '').replace(/[ \t\r\n\f]+/g, ' ').replace(/^ | $/g, '');
-
   //Opposite language url
   const htmlLang = doc.documentElement.getAttribute('lang');
   const metaLang = doc.querySelector('meta[name="dcterms.language"]')?.getAttribute('content');
@@ -76,18 +93,7 @@ export async function extractPageData(doc: Document, url: string): Promise<PageM
   const oppUrl = doc.querySelector(`link[rel="alternate"][hreflang="${oppLang}"]`)?.getAttribute('href') || '';
 
   // Get H1 (or double H1)
-  const h1Elements = Array.from(doc.querySelectorAll('h1')).filter((h1) => !h1.classList.contains('wb-inv'));
-  const h1Texts = h1Elements.map((e) => removeExtraWhiteSpace(e.textContent)).filter(Boolean);
-
-  let doubleH1 = removeExtraWhiteSpace(doc.querySelector('hgroup p:has(+ h1)')?.innerHTML || doc.querySelector('p.lead:has(+ h1)')?.innerHTML || '');
-  let h1 = '';
-
-  if (h1Texts.length === 1) {
-    h1 = h1Texts[0] ?? '';
-  } else if (h1Texts.length > 1) {
-    doubleH1 = h1Texts[0] ?? '';
-    h1 = h1Texts.slice(1).join('<br>');
-  }
+  const { h1, doubleH1 } = getH1(doc);
 
   // Content hash
   const mainContent = doc.querySelector('main')?.innerHTML ?? '';
@@ -286,7 +292,7 @@ export function getLinks(doc: Document, baseUrl: string): string[] {
         const url = new URL(href, baseUrl);
         url.hash = '';
         url.search = '';
-        return normalizePath(url.href.replace('/content/canadasite', ''));
+        return normalizePath(url.href.replace(/\/content\/canadasite/g, ''));
       } catch {
         return null;
       }
@@ -304,7 +310,7 @@ export function getBreadcrumb(doc: Document, baseUrl: string): BreadcrumbNode[] 
     const rawHref = el.getAttribute('href') || '';
     let absoluteUrl = '';
     try {
-      absoluteUrl = new URL(rawHref, baseUrl).href.replace('/content/canadasite', ''); // handles both relative + absolute
+      absoluteUrl = new URL(rawHref, baseUrl).href.replace(/\/content\/canadasite/g, ''); // handles both relative + absolute
       absoluteUrl = normalizePath(absoluteUrl);
     } catch {
       console.warn(`Invalid breadcrumb href: ${rawHref}`);
@@ -315,6 +321,23 @@ export function getBreadcrumb(doc: Document, baseUrl: string): BreadcrumbNode[] 
     });
   });
   return breadcrumbArray;
+}
+
+/** Gets H1 and double H1 */
+export function getH1(doc: Document): { h1: string; doubleH1?: string } {
+  const h1Elements = Array.from(doc.querySelectorAll('h1')).filter((h1) => !h1.classList.contains('wb-inv'));
+  const h1Texts = h1Elements.map((e) => removeExtraWhiteSpace(e.textContent)).filter(Boolean);
+
+  let doubleH1 = removeExtraWhiteSpace(doc.querySelector('hgroup p:has(+ h1)')?.textContent || doc.querySelector('p.lead:has(+ h1)')?.textContent || '');
+  let h1 = '';
+
+  if (h1Texts.length === 1) {
+    h1 = h1Texts[0] ?? '';
+  } else if (h1Texts.length > 1) {
+    doubleH1 = h1Texts[0] ?? '';
+    h1 = h1Texts.slice(1).join(' - ');
+  }
+  return { h1, doubleH1 };
 }
 
 /** Gets link text as a screen reader announces it (hidden text included)
@@ -337,7 +360,7 @@ export function getLinkData(doc: Document, baseUrl?: string): LinkData[] | null 
         const query = url.search;
         url.hash = '';
         url.search = '';
-        const link = normalizePath(url.href.replace('/content/canadasite', ''));
+        const link = normalizePath(url.href.replace(/\/content\/canadasite/g, ''));
         return { label: text, url: link, anchor, query };
       } catch {
         return null;
@@ -348,6 +371,74 @@ export function getLinkData(doc: Document, baseUrl?: string): LinkData[] | null 
   return links;
 }
 
-export function stringToDoc(html: string): Document {
-  return new DOMParser().parseFromString(html, 'text/html');
+/** Gets Canada.ca link context needed for AI link text report */
+export function getCanadaLinkContext(doc: Document): LinkContext {
+  const main = doc.querySelector('main') ?? doc.body;
+
+  // H1 (with source tag)
+  const h1Elements = Array.from(doc.querySelectorAll('h1')).filter((h1) => !h1.classList.contains('wb-inv'));
+  h1Elements.forEach((h1) => h1.querySelectorAll('.wb-inv, .wb-invisible, .visually-hidden').forEach((hidden) => hidden.remove()));
+  const h1Texts = h1Elements.map((el) => removeExtraWhiteSpace(el.textContent)).filter(Boolean);
+  const h1 = h1Texts.length === 1 ? h1Texts[0] : h1Texts.slice(1).join(' - ');
+  const titleSource = h1Texts.length === 1 ? 'h1' : '2ndH1';
+
+  // Intro paragraph (with source tag)
+  let introEl: Element | null = main.querySelector('.gc-lead, .lead, .pagetagline, p.lead') ?? null;
+  let introSource: LinkContext['introSource'] = null;
+
+  if (introEl) {
+    const classes = introEl.classList;
+    if (classes.contains('gc-lead')) introSource = 'gc-lead';
+    else if (classes.contains('pagetagline')) introSource = 'pagetagline';
+    else if (classes.contains('lead') && introEl.tagName === 'P') introSource = 'p.lead';
+    else introSource = 'lead';
+  } else {
+    const beforeH2 = firstMeaningfulPBeforeHeading(main, /^H2$/i);
+    if (beforeH2) {
+      introEl = beforeH2;
+      introSource = 'firstMeaningfulPBeforeH2';
+    } else {
+      const firstP = firstMeaningfulP(main);
+      introEl = firstP;
+      introSource = firstP ? 'firstMeaningfulP' : null;
+    }
+  }
+
+  // Cleanup
+  const title = cleanText(h1 ?? '');
+  const intro = cleanText(introEl?.textContent);
+
+  return { source: 'canada', title, intro, titleSource, introSource };
 }
+
+function firstMeaningfulPBeforeHeading(root: Element | Document, stopAt: RegExp): Element | null {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+  while (walker.nextNode()) {
+    const el = walker.currentNode as Element;
+    if (stopAt.test(el.tagName)) break;
+    if (el.tagName === 'P' && isMeaningful(el.textContent || '')) return el;
+  }
+  return null;
+}
+
+function firstMeaningfulP(root: Element | Document): Element | null {
+  return Array.from(root.querySelectorAll('p')).find((p) => isMeaningful(p.textContent || '')) ?? null;
+}
+
+function isMeaningful(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const string = text.replace(/\s+/g, ' ').trim();
+  return string.length >= 40; // tweak threshold if needed
+}
+
+function cleanText(text?: string): string | null {
+  if (!text) return null;
+  return text
+    .replace(/\[\d+\]/g, '') // [1]
+    .replace(/(?:^|\s)\(\s*footnote\s*\d+\s*\)/gi, '') // (footnote 3)
+    .replace(/[*†‡§¶]+/g, '') // symbols
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Gets external site link context needed for AI link text report */

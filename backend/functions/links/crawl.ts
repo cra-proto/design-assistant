@@ -1,15 +1,16 @@
 import { PutCommand } from '@aws-sdk/lib-dynamodb';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import * as cheerio from 'cheerio';
-import { batchWrite, CrawlJob, db, langOf, LinkKind, LINKS, normalizePath, outgoingEdges, PAGES, pagePk } from './shared';
+import { batchWrite, CRAWL_VERSION, CrawlJob, db, langOf, LinkKind, LINKS, LinkTarget, normalizePath, outgoingEdges, PAGES, pagePk, parseLink } from './shared';
 
 const MAX_TEXT_LENGTH = 200;
-const MAX_TEXTS_PER_EDGE = 20;
+const MAX_LINKS_PER_EDGE = 20;
 
 export interface Edge {
   kind: LinkKind;
   toPath: string;
-  texts: string[]; // array of unique referring link text in page order
+  links: LinkTarget[];  // array of unique referring link text, anchors, & queries in page order
+  position?: number; // breadcrumb only: index in the trail
 }
 
 /** Link text (including wb-inv text) or images alt text if no link text available */
@@ -23,23 +24,54 @@ function linkText(el: cheerio.Cheerio<any>): string {
     .slice(0, MAX_TEXT_LENGTH);
 }
 
+/** H1 and double H1 from the page */
+function extractH1($: cheerio.CheerioAPI): { h1: string; doubleH1?: string } {
+  const h1Texts = $('h1')
+    .not('.wb-inv')
+    .toArray()
+    .map((el) => removeExtraWhiteSpace($(el).text()))
+    .filter(Boolean);
+  let doubleH1 = removeExtraWhiteSpace($('hgroup h1').prev('p').first().text() || $('h1').prev('p.lead').first().text() || '');
+  let h1 = '';
+
+  if (h1Texts.length === 1) {
+    h1 = h1Texts[0];
+  } else if (h1Texts.length > 1) {
+    doubleH1 = h1Texts[0];
+    h1 = h1Texts.slice(1).join(' - ');
+  }
+  return { h1, doubleH1 };
+}
+
+/** Replaces all whitespace characters from a string with a single space */
+const removeExtraWhiteSpace = (text?: string | null): string => (text ?? '').replace(/[ \t\r\n\f]+/g, ' ').replace(/^ | $/g, '');
+
 /** Outgoing links from <main> and the breadcrumb, one edge per kind + target, keyed by `kind#toPath` */
 export function extractEdges($: cheerio.CheerioAPI, path: string, base: string): Map<string, Edge> {
   const edges = new Map<string, Edge>();
   const collect = (selector: string, kind: LinkKind) =>
-    $(selector).each((_, a) => {
-      const toPath = normalizePath($(a).attr('href') ?? '', base);
-      if (!toPath || toPath === path) return;
-      const key = `${kind}#${toPath}`;
-      const edge = edges.get(key) ?? { kind, toPath, texts: [] };
-      const text = linkText($(a));
-      if (text && !edge.texts.includes(text) && edge.texts.length < MAX_TEXTS_PER_EDGE) edge.texts.push(text);
+    $(selector).each((i, a) => {
+      const parsed = parseLink($(a).attr('href') ?? '', base)
+      if (!parsed || parsed.path === path) return;
+      const key = `${kind}#${parsed.path}`;
+      const edge = edges.get(key) ?? { kind, toPath: parsed.path, links: [], position: kind === 'breadcrumb' ? i : undefined };
+      const link: LinkTarget = { text: linkText($(a)), hash: parsed.hash, query: parsed.query };
+      const seen = edge.links.some((lnk) => lnk.text === link.text && lnk.hash === link.hash && lnk.query === link.query);
+      if (link.text && !seen && edge.links.length < MAX_LINKS_PER_EDGE) edge.links.push(link);
       edges.set(key, edge);
     });
   collect('main a[href]', 'main');
   collect('#wb-bc a[href]', 'breadcrumb');
   return edges;
 }
+
+/** DynamoDB doesn't preserve map key order, so compare values, not JSON */
+const linkKey = (link: LinkTarget) => `${link.text}\u0000${link.hash ?? ''}\u0000${link.query ?? ''}`;
+const sameEdge = (old: Record<string, any>, edge: Edge) => {
+  const a = ((old.links ?? []) as LinkTarget[]).map(linkKey);
+  const b = edge.links.map(linkKey);
+  return old.position === edge.position && a.length === b.length && a.every((k, i) => k === b[i]);
+};
 
 const sameTexts = (a: string[], b: string[]) => a.length === b.length && a.every((t, i) => t === b[i]);
 
@@ -50,6 +82,7 @@ async function crawl({ loc, lastmod }: CrawlJob): Promise<void> {
   const res = await fetch(loc);
   if (!res.ok) throw new Error(`${res.status} ${loc}`);
   const $ = cheerio.load(await res.text());
+  const { h1, doubleH1 } = extractH1($);
   const lang = langOf(path);
 
   // Opposite-language page from <link rel="alternate" hreflang="...">
@@ -62,18 +95,23 @@ async function crawl({ loc, lastmod }: CrawlJob): Promise<void> {
 
   // Outgoing links: <main> and breadcrumb, keyed by kind#toPath
   const edges = extractEdges($, path, loc);
+  const crumbs = $('#wb-bc a[href]').toArray();
+  const lastCrumb = crumbs[crumbs.length - 1];
+  const parentPath = lastCrumb ? (normalizePath($(lastCrumb).attr('href') ?? '', loc) ?? undefined) : undefined;
 
   // Only write the difference against the stored edges
- const existing = new Map((await outgoingEdges(path)).map((e) => [e.kindTo as string, (e.texts ?? []) as string[]]));
+ const existing = new Map((await outgoingEdges(path)).map((e) => [e.kindTo as string, e]));
   const requests = [
     ...[...existing.keys()]
       .filter((kindTo) => !edges.has(kindTo))
       .map((kindTo) => ({ DeleteRequest: { Key: { fromPath: path, kindTo } } })),
     ...[...edges]
-      .filter(([kindTo, e]) => !existing.has(kindTo) || !sameTexts(existing.get(kindTo)!, e.texts))
+      .filter(([kindTo, e]) => !existing.has(kindTo) || !sameEdge(existing.get(kindTo)!, e))
       .map(([kindTo, e]) => ({
-        PutRequest: { Item: { fromPath: path, kindTo, toPath: e.toPath, kindFrom: `${e.kind}#${path}`, texts: e.texts } },
-      })),
+      PutRequest: {
+        Item: { fromPath: path, kindTo, toPath: e.toPath, kindFrom: `${e.kind}#${path}`, links: e.links, position: e.position },
+      },
+    })),
   ];
   await batchWrite(LINKS, requests);
 
@@ -82,7 +120,7 @@ async function crawl({ loc, lastmod }: CrawlJob): Promise<void> {
   await db.send(
     new PutCommand({
       TableName: PAGES,
-      Item: { pk: pagePk(path), path, lang, pairPath, lastmod, lastCrawled: new Date().toISOString(), status: 'published' },
+      Item: { pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: new Date().toISOString(), status: 'published', crawlVersion: CRAWL_VERSION },
     }),
   );
 }
