@@ -3,7 +3,6 @@ import { RouterLink } from '@angular/router';
 
 import { TranslatePipe } from '@ngx-translate/core';
 
-import { BadgeModule } from 'primeng/badge';
 import { ButtonModule, ButtonSeverity } from 'primeng/button';
 import { DrawerModule } from 'primeng/drawer';
 import { TableModule } from 'primeng/table';
@@ -20,7 +19,7 @@ import { AidaLinks } from '../../common/aidaLinks.config';
 
 @Component({
   selector: 'aida-view-pages',
-  imports: [RouterLink, TranslatePipe, BadgeModule, ButtonModule, DrawerModule, TableModule, TooltipModule, SettingsProjectComponent],
+  imports: [RouterLink, TranslatePipe, ButtonModule, DrawerModule, TableModule, TooltipModule, SettingsProjectComponent],
   templateUrl: './view-pages.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

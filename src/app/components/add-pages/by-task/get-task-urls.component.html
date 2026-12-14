@@ -1,15 +1,15 @@
 <h3>{{ 'findPages.task._title' | translate }}</h3>
 <p>{{ 'findPages.task.description' | translate }}</p>
-<!-- Task Selection Section -->
+<!-- Task DB selection section -->
 <p-iftalabel>
   <p-autocomplete
     id="task-autocomplete"
     [(ngModel)]="selectedTasks"
-    [disabled]="airtableService.isLoading()"
-    [dropdown]="airtableService.hasData()"
+    [disabled]="tasks.isLoading()"
+    [dropdown]="tasks.hasValue()"
     [emptyMessage]="'findPages.task.noTasksFound' | translate"
     [multiple]="true"
-    [placeholder]="airtableService.isLoading() ? ('findPages.task.loadingTasks' | translate) : ('findPages.task.searchPlaceholder' | translate)"
+    [placeholder]="tasks.isLoading() ? ('findPages.task.loadingTasks' | translate) : ('findPages.task.searchPlaceholder' | translate)"
     [showEmptyMessage]="true"
     [suggestions]="filteredTasks()"
     [virtualScroll]="true"
@@ -18,10 +18,10 @@
     (onFocus)="onAutocompleteInteraction()"
     (onSelect)="onTaskSelect($event)"
     (onUnselect)="onTaskUnselect($event)"
+    class="w-full"
     appendTo="body"
     fluid
     optionLabel="label"
-    styleClass="w-full"
   >
     <ng-template #item let-task>
       <div class="flex align-items-center gap-2">
@@ -35,7 +35,7 @@
 </p-iftalabel>
 
 <!-- Loading indicator -->
-@if (airtableService.isLoading()) {
+@if (tasks.isLoading()) {
   <div class="mt-2 flex flex-row justify-content-center align-items-center gap-2">
     <p-progressspinner class="w-2rem h-2rem m-0" strokeWidth="5" />
     <span>{{ 'findPages.task.loadingTasks' | translate }}<span class="loading-dots"></span></span>
@@ -43,17 +43,25 @@
 }
 
 <!-- URLs List Section -->
-@if (taskUrls().length > 0) {
+@if (taskUrlsLoading()) {
+  <div class="mt-2 flex flex-row justify-content-center align-items-center gap-2">
+    <p-progressspinner class="w-2rem h-2rem m-0" strokeWidth="5" />
+    <span>{{ 'findPages.task.loadingUrls' | translate }}<span class="loading-dots"></span></span>
+  </div>
+} @else if (taskUrls().length > 0) {
   <h3 class="text-xl my-2">{{ 'findPages.task.urls' | translate }}</h3>
   <div class="flex flex-row align-items-center gap-2">
-    <p-button [label]="'findPages.task.addToProject' | translate" (onClick)="addUrlsToProject()" icon="pi pi-plus" />
+    <p-button [disabled]="selectedTaskUrlsCount() === 0" [label]="'findPages.task.addToProject' | translate" (onClick)="addUrlsToProject()" icon="pi pi-plus" />
     <p class="text-color-secondary">{{ 'findPages.task.addToProject.description' | translate: { number: selectedTaskUrlsCount() } }}</p>
   </div>
   <div class="flex flex-column gap-2 max-h-64 overflow-y-auto border border-color-border p-2 rounded">
     @for (item of taskUrls(); track item.url; let i = $index) {
       <div class="flex align-items-center gap-2">
-        <p-checkbox [(ngModel)]="taskUrls()[i].selected" [binary]="true" [inputId]="'url-' + i" (ngModelChange)="toggleTaskUrl(i, $event)" size="large" />
-        <label [for]="'url-' + i" class="break-all">{{ item.url }}</label>
+        <p-checkbox [(ngModel)]="taskUrls()[i].selected" [binary]="true" [disabled]="item.inScope" [inputId]="'url-' + i" (ngModelChange)="toggleTaskUrl(i, $event)" size="large" />
+        <label [class.text-color-secondary]="item.inScope" [for]="'url-' + i" class="break-all">{{ item.url }}</label>
+        @if (item.inScope) {
+          <p-tag [value]="'findPages.task.inProject' | translate" severity="secondary" />
+        }
       </div>
     }
   </div>
