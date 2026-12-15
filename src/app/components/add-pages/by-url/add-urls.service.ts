@@ -4,7 +4,7 @@ import { TranslateService } from '@ngx-translate/core';
 
 import { MessageService, TreeNode } from 'primeng/api';
 
-import { AirtableService } from '../../../services/data-sources/airtable.service';
+import { PageTask, TasksService } from '../../../services/data-sources/tasks.service';
 import { UpdService } from '../../../services/data-sources/upd.service';
 import { VanityService } from '../../../services/data-sources/vanity.service';
 import { FetchService } from '../../../services/fetch.service';
@@ -48,7 +48,7 @@ export class AddUrlsService {
   private readonly fetchService = inject(FetchService);
   private readonly projectState = inject(ProjectStateService);
   private readonly updService = inject(UpdService);
-  private readonly airtableService = inject(AirtableService);
+  private readonly tasksService = inject(TasksService);
   private readonly vanityService = inject(VanityService);
   private readonly projectStorageService = inject(ProjectStorageService);
   private readonly styleTreeNodeService = inject(StyleTreeNodeService);
@@ -258,14 +258,16 @@ export class AddUrlsService {
 
   private readonly linkCache = new Map<string, string[]>();
 
+  /** Nodes added since the last task lookup, so tasks can be fetched in one batch */
+  private pendingTaskNodes: { node: TreeNode; enUrl?: string; frUrl?: string }[] = [];
+
   // Step 2: Add multiple URLs sequentially (concurrency can cause issues with Akamai rate limiting)
   private async addUrls(parent: string | null = null) {
     this.setUrlState({ isAdding: true });
     const urls = this.urlState().urlsToAdd;
     console.log(urls);
-    // Load UPD & Airtable data
+    // Load UPD & vanity URL data from JSON files
     await this.updService.fetchData();
-    await this.airtableService.fetchTasks();
     await this.vanityService.fetchData();
     this.setPreviousProjectData(this.projectState.cloneTree(this.projectState.getProjectTree()));
 
@@ -285,6 +287,8 @@ export class AddUrlsService {
         }));
       }
     }
+
+    await this.assignTasks();
 
     this.projectState.setProjectTree(this.projectState.getProjectTree());
     this.projectStorageService.rebuildParents(this.projectState.getProjectTree(), undefined);
@@ -473,10 +477,7 @@ export class AddUrlsService {
           en: this.updService.findVisitsByUrl(enUrl.replace('https://', '')),
           fr: this.updService.findVisitsByUrl(frUrl.replace('https://', '')),
         },
-        task: {
-          en: this.airtableService.findTaskNamesByUrl(enUrl, 'en'),
-          fr: this.airtableService.findTaskNamesByUrl(frUrl, 'fr'),
-        },
+        tasks: [],
         vanity: {
           en: this.vanityService.findVanitiesByDestination(enUrl),
           fr: this.vanityService.findVanitiesByDestination(frUrl),
@@ -515,7 +516,27 @@ export class AddUrlsService {
     } else {
       tree.push(node); // Root level
     }
+    this.pendingTaskNodes.push({ node, enUrl, frUrl });
     return true;
+  }
+
+  /** Step 2: Task asignment - looks up tasks for every node added since the last call, in batches of 100 */
+  private async assignTasks(): Promise<void> {
+    const pending = this.pendingTaskNodes;
+    this.pendingTaskNodes = [];
+    const urls = pending.flatMap(({ enUrl, frUrl }) => [enUrl, frUrl]).filter((u): u is string => !!u);
+    if (!urls.length) return;
+
+    try {
+      const { tasks: found } = await this.tasksService.getPageTasksBatch(urls);
+      for (const { node, enUrl, frUrl } of pending) {
+        const byId = new Map<string, PageTask>();
+        for (const t of [...(found.get(enUrl ?? '') ?? []), ...(found.get(frUrl ?? '') ?? [])]) byId.set(t.taskId, t);
+        node.data.tasks = [...byId.values()];
+      }
+    } catch (error) {
+      console.warn('Task lookup failed; pages were added without tasks', error);
+    }
   }
 
   // Step 2: adding URL progress bar

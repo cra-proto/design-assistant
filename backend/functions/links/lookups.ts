@@ -55,7 +55,7 @@ export interface TaskSummary {
 export interface TaskPage {
   path: string;
   lang: string;
-  pairPath?: string;
+  oppPath?: string;
   h1?: string;
   doubleH1?: string;
 }
@@ -304,7 +304,7 @@ export async function getTaskPages(taskId: string, cursor?: string): Promise<Pag
     cursor,
   );
   return {
-    items: page.items.map(({ path, lang, pairPath, h1, doubleH1 }) => ({ path, lang, pairPath, h1, doubleH1 })),
+    items: page.items.map(({ path, lang, pairPath, h1, doubleH1 }) => ({ path, lang, oppPath: pairPath, h1, doubleH1 })),
     nextCursor: page.nextCursor,
   };
 }

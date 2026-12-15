@@ -11,14 +11,14 @@ export interface TaskSummary {
   taskId: string;
   nameEN: string;
   nameFR: string;
-  countEN: number; // published English pages in the task
+  countEN: number;
   countFR: number;
 }
 
 export interface TaskPage {
   path: string;
   lang: string;
-  oppPath?: string; // opposite-language path
+  oppPath?: string;
   h1?: string;
   doubleH1?: string;
 }
@@ -31,7 +31,7 @@ export interface PageTask {
 
 export interface BatchPageTasks {
   tasks: Map<string, PageTask[]>; // keyed by the input path or URL
-  invalid: string[]; // inputs that weren't canada.ca paths or URLs
+  invalid: string[]; // inputs that weren't Canada.ca paths or URLs
 }
 
 const BATCH_SIZE = 100; // the API's per-request limit

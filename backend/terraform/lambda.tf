@@ -507,7 +507,7 @@ resource "aws_sqs_queue" "links_crawl" {
   })
 }
 
-# Permissions for the new tables and queue (the role is shared with the other Lambdas)
+# Table permissions for pages, links, and tasks (shared with both environments)
 resource "aws_iam_role_policy" "lambda_links_policy" {
   name = "${var.app_name}-lambda-links-policy"
   role = aws_iam_role.lambda_role.id
@@ -535,7 +535,19 @@ resource "aws_iam_role_policy" "lambda_links_policy" {
           aws_dynamodb_table.tasks.arn,
           "${aws_dynamodb_table.tasks.arn}/index/*",
         ]
-      },
+      }
+    ]
+  })
+}
+
+# Queue permissions links (one per environment)
+resource "aws_iam_role_policy" "lambda_links_queue_policy" {
+  name = "${var.app_name}-${var.environment}-lambda-links-queue-policy"
+  role = aws_iam_role.lambda_role.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
       {
         Effect = "Allow"
         Action = [
@@ -626,7 +638,7 @@ resource "aws_lambda_event_source_mapping" "links_crawl" {
     maximum_concurrency = 2
   }
 
-  depends_on = [aws_iam_role_policy.lambda_links_policy]
+  depends_on = [aws_iam_role_policy.lambda_links_policy, aws_iam_role_policy.lambda_links_queue_policy]
 }
 
 locals {
@@ -777,8 +789,3 @@ output "links_api_function_url" {
   description = "Direct Lambda Function URL for link lookups"
   value       = aws_lambda_function_url.links_api.function_url
 }
-
-# -------------------------------------------------------------------------------------
-# Task DB: table synced from Airtable
-# -------------------------------------------------------------------------------------
-

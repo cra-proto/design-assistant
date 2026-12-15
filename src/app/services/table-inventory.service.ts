@@ -302,13 +302,13 @@ export class TableInventoryService {
             group: pageData,
             column: tasks,
             type: 'array',
-            content: data.task?.en ?? [],
+            content: data.tasks?.map((task) => task.nameEN) ?? [],
           },
           tasksFr: {
             group: pageData,
             column: tasks,
             type: 'array',
-            content: data.task?.fr ?? [],
+            content: data.tasks?.map((task) => task.nameFR) ?? [],
           },
           phoneNumbersEn: {
             group: pageData,
