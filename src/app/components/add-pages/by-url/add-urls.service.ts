@@ -4,7 +4,7 @@ import { TranslateService } from '@ngx-translate/core';
 
 import { MessageService, TreeNode } from 'primeng/api';
 
-import { PageTask, TasksService } from '../../../services/data-sources/tasks.service';
+import { TasksService } from '../../../services/data-sources/tasks.service';
 import { UpdService } from '../../../services/data-sources/upd.service';
 import { VanityService } from '../../../services/data-sources/vanity.service';
 import { FetchService } from '../../../services/fetch.service';
@@ -524,16 +524,10 @@ export class AddUrlsService {
   private async assignTasks(): Promise<void> {
     const pending = this.pendingTaskNodes;
     this.pendingTaskNodes = [];
-    const urls = pending.flatMap(({ enUrl, frUrl }) => [enUrl, frUrl]).filter((u): u is string => !!u);
-    if (!urls.length) return;
-
+    if (!pending.length) return;
     try {
-      const { tasks: found } = await this.tasksService.getPageTasksBatch(urls);
-      for (const { node, enUrl, frUrl } of pending) {
-        const byId = new Map<string, PageTask>();
-        for (const t of [...(found.get(enUrl ?? '') ?? []), ...(found.get(frUrl ?? '') ?? [])]) byId.set(t.taskId, t);
-        node.data.tasks = [...byId.values()];
-      }
+      const results = await this.tasksService.getTasksForPairs(pending.map(({ enUrl, frUrl }) => ({ en: enUrl, fr: frUrl })));
+      pending.forEach(({ node }, i) => (node.data.tasks = results[i]));
     } catch (error) {
       console.warn('Task lookup failed; pages were added without tasks', error);
     }

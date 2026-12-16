@@ -75,13 +75,24 @@ const sameEdge = (old: Record<string, any>, edge: Edge) => {
 
 const sameTexts = (a: string[], b: string[]) => a.length === b.length && a.every((t, i) => t === b[i]);
 
-async function crawl({ loc, lastmod }: CrawlJob): Promise<void> {
+async function crawl({ loc, lastmod, source = 'sitemap' }: CrawlJob): Promise<void> {
   const path = normalizePath(loc);
   if (!path) throw new Error(`Not a Canada.ca URL: ${loc}`);
 
   const res = await fetch(loc);
+  const notFound = res.status === 404 || res.status === 410 || new URL(res.url).pathname.endsWith('/404.html');
+  if (notFound && source === 'noindex') {
+    await db.send(
+      new PutCommand({
+        TableName: PAGES,
+        Item: { pk: pagePk(path), path, lang: langOf(path), lastmod, lastCrawled: new Date().toISOString(), status: 'notFound', source, crawlVersion: CRAWL_VERSION },
+      }),
+    );
+  return;
+}
   if (!res.ok) throw new Error(`${res.status} ${loc}`);
   const $ = cheerio.load(await res.text());
+  const noindex = /noindex/i.test($('meta[name="robots"]').attr('content') ?? '');
   const { h1, doubleH1 } = extractH1($);
   const lang = langOf(path);
 
@@ -120,7 +131,7 @@ async function crawl({ loc, lastmod }: CrawlJob): Promise<void> {
   await db.send(
     new PutCommand({
       TableName: PAGES,
-      Item: { pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: new Date().toISOString(), status: 'published', crawlVersion: CRAWL_VERSION },
+      Item: { pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: new Date().toISOString(), status: 'published', noindex, crawlVersion: CRAWL_VERSION },
     }),
   );
 }

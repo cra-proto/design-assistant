@@ -861,8 +861,8 @@ ${mermaidChart}
     }
   }
 
-  // Pull request method for prompt updates
-  public async createPullRequestForPrompts(category: string, path: string, filename: string, content: string): Promise<{ prUrl: string; branchName: string }> {
+  // Pull request method for prompt and other updates from front-end collaborators
+  public async createPullRequest(branchPrefix: string, path: string, filename: string, content: string, prTitle: string, prBody: string): Promise<{ prUrl: string; branchName: string }> {
     const owner = this.templateOrg;
     const repo = 'design-assistant';
     const baseBranch = 'dev';
@@ -876,7 +876,7 @@ ${mermaidChart}
     const now = new Date();
     const dateStr = now.toISOString().split('T')[0]; // YYYY-MM-DD
     const timeStr = now.toTimeString().slice(0, 5).replace(':', ''); // HHmm
-    const branchName = `prompts/update-${category}-${dateStr}-${timeStr}`;
+    const branchName = `${branchPrefix}-${dateStr}-${timeStr}`;
 
     // 2. Get the SHA of the base branch (dev)
     const refResponse = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/ref/heads/${baseBranch}`, { headers: { Authorization: `token ${token}` } });
@@ -927,10 +927,10 @@ ${mermaidChart}
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          title: `Update ${category} prompts`,
+          title: prTitle,
           head: branchName,
           base: baseBranch,
-          body: `Update to ${category} prompts via Design Assistant.\n\n**File:** \`${path}\`\n**Branch:** \`${branchName}\`\n**UserID:** \`${this.signInService.user()?.id}\`\n**Username:** \`${this.signInService.user()?.login}\``,
+          body: `${prBody}\n\n**File:** \`${path}\`\n**Branch:** \`${branchName}\`\n**UserID:** \`${this.signInService.user()?.id}\`\n**Username:** \`${this.signInService.user()?.login}\``,
         }),
       });
 
@@ -954,5 +954,29 @@ ${mermaidChart}
       });
       throw error;
     }
+  }
+
+  /** Raw text of a file in the design-assistant repo, or null if it doesn't exist */
+  public async getRepoFileText(path: string, ref = 'dev'): Promise<string | null> {
+    const token = this.signInService.token();
+    if (!token) throw new Error('GitHub token not found. Please configure your Personal Access Token.');
+    const response = await fetch(`https://api.github.com/repos/${this.templateOrg}/design-assistant/contents/${path}?ref=${encodeURIComponent(ref)}`, {
+      headers: { Authorization: `token ${token}`, Accept: 'application/vnd.github.raw+json' },
+    });
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error(`Failed to read ${path}: ${response.status}`);
+    return response.text();
+  }
+
+  /** Date and link of the last commit that changed a file on a branch, or null if it has none */
+  public async getLastCommit(path: string, ref = 'dev'): Promise<{ date: string; url: string } | null> {
+    const token = this.signInService.token();
+    if (!token) throw new Error('GitHub token not found. Please configure your Personal Access Token.');
+    const response = await fetch(`https://api.github.com/repos/${this.templateOrg}/design-assistant/commits?path=${encodeURIComponent(path)}&sha=${encodeURIComponent(ref)}&per_page=1`, {
+      headers: { Authorization: `token ${token}` },
+    });
+    if (!response.ok) throw new Error(`Failed to read history for ${path}: ${response.status}`);
+    const [commit] = await response.json();
+    return commit ? { date: commit.commit.committer.date, url: commit.html_url } : null;
   }
 }

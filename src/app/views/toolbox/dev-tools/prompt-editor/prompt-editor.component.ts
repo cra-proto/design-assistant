@@ -1364,7 +1364,14 @@ ${rubricEntries}
     if (tab.exampleSets) {
       const exampleSet = this.selectedExampleSet();
       try {
-        const result = await this.exportGitHubService.createPullRequestForPrompts(exampleSet.key.toLowerCase(), exampleSet.sourcePath, exampleSet.fileName, content);
+        const result = await this.exportGitHubService.createPullRequest(
+          `prompts/update-${exampleSet.key.toLowerCase()}`,
+          exampleSet.sourcePath,
+          exampleSet.fileName,
+          content,
+          `Update ${exampleSet.key.toLowerCase()} prompts`,
+          `Update to ${exampleSet.key.toLowerCase()} prompts via Design Assistant.`,
+        );
         this.pullRequestUrl = result.prUrl;
       } catch (error) {
         console.error('Failed to create PR:', error);
@@ -1373,7 +1380,14 @@ ${rubricEntries}
     }
     const toolLC = tab.tool.toLowerCase();
     try {
-      const result = await this.exportGitHubService.createPullRequestForPrompts(toolLC, `src/app/common/prompts/${toolLC}.prompts.ts`, `${toolLC}.prompts.ts`, content);
+      const result = await this.exportGitHubService.createPullRequest(
+        `prompts/update-${toolLC}`,
+        `src/app/common/prompts/${toolLC}.prompts.ts`,
+        `${toolLC}.prompts.ts`,
+        content,
+        `Update ${toolLC} prompts`,
+        `Update to ${toolLC} prompts via Design Assistant.`,
+      );
       this.pullRequestUrl = result.prUrl;
     } catch (error) {
       console.error('Failed to create PR:', error);

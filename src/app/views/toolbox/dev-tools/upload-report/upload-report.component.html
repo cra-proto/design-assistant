@@ -1,0 +1,111 @@
+<h1 id="wb-cont">{{ 'dev.uploadReport._title' | translate }}</h1>
+<p>{{ 'dev.uploadReport.description' | translate }}{{ 'dev.uploadReport.description2' | translate }}</p>
+<div class="flex flex-column gap-2">
+  <div [class]="styleCardService.cardStyles(undefined, undefined, true, undefined, undefined, 'px-3 pb-3')">
+    <!-- File input -->
+    <p-fileupload
+      [auto]="true"
+      [customUpload]="true"
+      [maxFileSize]="104857600"
+      (uploadHandler)="getCSVContent($event)"
+      #fileUploadRef
+      accept=".csv"
+      mode="advanced"
+      name="csv[]"
+      styleClass="border-none"
+    >
+      <ng-template #header />
+      <ng-template #content />
+
+      <!--List of files (only shows when emit fxn is decoupled from upload)-->
+      <ng-template #file let-file>
+        <div class="flex flex-column align-items-center justify-content-center p-3 border-solid border-round surface-border surface-100">
+          <p class="text-xl"><i class="pi pi-file-excel text-blue-500 text-2xl mr-1"></i>{{ file.name }}<br />{{ formatSize(file.size) }}</p>
+        </div>
+      </ng-template>
+
+      <!--Drag & drop upload box-->
+      <ng-template #empty>
+        <div
+          (click)="fileUploadRef.choose()"
+          (keydown)="uploadOnKeydown($event)"
+          class="flex flex-column align-items-center justify-content-center p-3 border-dashed border-round surface-border surface-100 hover:surface-200 hover:border-primary transition-colors transition-duration-500 cursor-pointer"
+          role="button"
+          tabindex="0"
+        >
+          <i class="pi pi-upload border-2 border-circle surface-border p-4 text-5xl text-color-secondary"></i>
+          <p class="m-0 mt-3 text-xl">{{ 'dev.uploadReport.csv.instruction' | translate }}</p>
+        </div>
+      </ng-template>
+    </p-fileupload>
+    <div class="flex flex-column gap-2 mx-3 mt-1">
+      @if (error()) {
+        <p-message icon="pi pi-times" severity="error">{{ error() }}</p-message>
+      }
+
+      <!-- Results summary -->
+      @if (reportType() === 'noindex') {
+        <p class="text-xl">
+          {{ 'dev.uploadReport.summary.noindex' | translate: { live: noindexCounts().live, unknown: noindexCounts().unknown, unpublished: noindexCounts().unpublished, total: pagesToCrawl().length } }}
+        </p>
+      } @else if (reportType() === 'visits') {
+        <p class="text-xl">{{ 'dev.uploadReport.summary.visits' | translate: { total: visits().length } }}</p>
+      } @else if (reportType() === 'vanities') {
+        <p class="text-xl">{{ 'dev.uploadReport.summary.vanities' | translate: { destinations: vanities().length, total: vanityCount() } }}</p>
+      } @else if (loading()) {
+        <i class="pi pi-spinner pi-spin text-2xl text-primary align-self-center"></i>
+      }
+      <!-- Buttons -->
+      <div class="flex justify-content-end gap-2">
+        <p-button [disabled]="!reportFile() || !!prUrl()" [label]="'common.openPR' | translate" [loading]="loading()" (onClick)="uploadData()" icon="pi pi-send" severity="primary" />
+      </div>
+      @if (prUrl()) {
+        <p-message icon="pi pi-check-circle" severity="success">
+          {{ 'dev.uploadReport.prCreated' | translate }} <a [href]="prUrl()" rel="noopener" target="_blank">{{ prUrl() }}</a>
+        </p-message>
+      }
+    </div>
+  </div>
+
+  <div [class]="styleCardService.cardStyles()">
+    <div class="flex flex-column gap-2">
+      <h2 class="text-2xl my-0">{{ 'dev.uploadReport.files._title' | translate }}</h2>
+      @if (fileHistory.error()) {
+        <p-message icon="pi pi-exclamation-triangle" severity="warn">{{ 'dev.uploadReport.files.error' | translate }}</p-message>
+      }
+      <p-table [loading]="fileHistory.isLoading()" [value]="fileHistory.value() ?? []" size="small" stripedRows>
+        <ng-template #header>
+          <tr>
+            <th>{{ 'common.file' | translate }}</th>
+            <th>{{ 'common.type' | translate }}</th>
+            <th>{{ 'dev.uploadReport.files.dev' | translate }}</th>
+            <th>{{ 'dev.uploadReport.files.main' | translate }}</th>
+          </tr>
+        </ng-template>
+        <ng-template #body let-row>
+          <tr>
+            <td>{{ row.labelKey | translate }}</td>
+            <td>
+              <code>{{ row.accept }}</code>
+            </td>
+            @for (commit of [row.dev, row.main]; track $index) {
+              <td>
+                @if (commit) {
+                  <a [href]="commit.url" rel="noopener" target="_blank">
+                    @if (projectCache.uiLang() === 'fr') {
+                      {{ commit.date | date: 'd MMM y, HH:mm' : undefined : projectCache.numberLocale() }}
+                    } @else {
+                      {{ commit.date | date: 'MMM d, y, h:mm' : undefined : projectCache.numberLocale() }} {{ commit.date | date: 'a' : undefined : 'en-US' | lowercase }}
+                    }
+                  </a>
+                } @else {
+                  <i class="pi pi-minus text-xl text-gray-400"></i>
+                }
+              </td>
+            }
+          </tr>
+        </ng-template>
+      </p-table>
+    </div>
+  </div>
+</div>

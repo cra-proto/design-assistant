@@ -6,7 +6,7 @@ const PAGE_NAMES = { '#p': 'path', '#s': 'status' };
 const PAGE_SIZE = 2000; // fxn url is limited to 6MB so make sure this falls under the limit
 const LINK_KINDS: LinkKind[] = ['main', 'breadcrumb'];
 
-export type TargetState = 'published' | 'unpublished' | 'notInSitemap';
+export type TargetState = 'published' | 'unpublished' | 'notFound' | 'notInSitemap';
 
 export interface LinkCounts {
   path: string;

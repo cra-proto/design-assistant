@@ -36,7 +36,7 @@ interface CountRow {
 
 type TableRow = Referrer | PageItem | OutgoingLink | OutgoingText;
 
-type LinkImpactOption = 'move' | 'h1' | 'anchor' | 'ajax';
+type LinkImpactOption = 'unpublish' | 'move' | 'h1' | 'anchor' | 'ajax';
 type LinkQAOption = 'refText' | 'refEnFr' | 'outText' | 'outEnFr';
 type LinkDataOption = 'mainRefLinks' | 'bcRefLinks' | 'childPaths' | 'outLinks';
 
@@ -239,6 +239,7 @@ export class LinkReportsComponent {
   /** Impact report options */
   protected get impactReports(): MenuItem[] {
     return this.forEnv([
+      { label: this.translate.instant('linkReports.impact.option.unpublish'), value: 'unpublish' as LinkImpactOption, devOnly: true },
       { label: this.translate.instant('linkReports.impact.option.move'), value: 'move' as LinkImpactOption, devOnly: true },
       { label: this.translate.instant('linkReports.impact.option.h1'), value: 'h1' as LinkImpactOption, devOnly: true },
       { label: this.translate.instant('linkReports.impact.option.anchor'), value: 'anchor' as LinkImpactOption, devOnly: true },
@@ -477,6 +478,8 @@ export class LinkReportsComponent {
 
   private async generateImpactReport(path: string, mode: LinkImpactOption) {
     switch (mode) {
+      case 'unpublish':
+        break;
       case 'move':
         break;
       case 'h1':

@@ -33,14 +33,14 @@
                 @if (projectCache.selectedDisplay() === 'url') {
                   {{ pair.en.url }}
                 } @else {
-                  <a [href]="pair.en.url" target="_blank">{{ pair.en.label }}</a>
+                  <a [href]="pair.en.url" rel="noopener" target="_blank">{{ pair.en.label }}</a>
                 }
               </td>
               <td>
                 @if (projectCache.selectedDisplay() === 'url') {
                   {{ pair.fr.url }}
                 } @else {
-                  <a [href]="pair.fr.url" target="_blank">{{ pair.fr.label }}</a>
+                  <a [href]="pair.fr.url" rel="noopener" target="_blank">{{ pair.fr.label }}</a>
                 }
               </td>
             </tr>
@@ -54,7 +54,7 @@
               @if (projectCache.selectedDisplay() === 'url') {
                 {{ url.url }}
               } @else {
-                <a [href]="url.url" target="_blank">{{ url.label }}</a>
+                <a [href]="url.url" rel="noopener" target="_blank">{{ url.label }}</a>
               }
             </li>
           }

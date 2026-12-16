@@ -60,6 +60,7 @@ export const DOORMATS = {
   refLinks: { path: AidaLinks.StandaloneLinkReports, titleKey: 'linkReports._title', descriptionKey: 'linkReports.description', hideInProd: true },
   //Dev
   monitoring: { path: AidaLinks.DevMonitoring, titleKey: 'dev.monitoring._title', descriptionKey: 'dev.monitoring.description' },
+  upload: { path: AidaLinks.DevUpload, titleKey: 'dev.uploadReport._title', descriptionKey: 'dev.uploadReport.description' },
   colors: { path: AidaLinks.DevColours, titleKey: 'dev.colors._title', descriptionKey: 'dev.colors.description' },
   patterns: { path: AidaLinks.DevPatterns, titleKey: 'dev.patterns._title', descriptionKey: 'dev.patterns.description' },
   prompts: { path: AidaLinks.DevPrompts, titleKey: 'dev.prompts._title', descriptionKey: 'dev.prompts.description', hideInProd: true },

@@ -29,6 +29,7 @@ export enum AidaLinks {
   //Dev
   Dev = '/dev',
   DevMonitoring = '/dev/monitoring',
+  DevUpload = '/dev/upload-report',
   DevColours = '/dev/colour-generator',
   DevPatterns = '/dev/design-patterns',
   DevPrompts = '/dev/prompt-editor',

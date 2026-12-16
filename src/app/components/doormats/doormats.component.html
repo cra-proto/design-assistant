@@ -5,7 +5,7 @@
         @if (style() === 'topic') {
           <div class="col-12 md:col-6 lg:col-4">
             @if (isExternal(key)) {
-              <a [href]="item.path | translate" target="_blank">
+              <a [href]="item.path | translate" rel="noopener" target="_blank">
                 <div [class.text-red]="isHiddenInProd(key)">
                   <ng-container *ngTemplateOutlet="doormatHeader; context: { $implicit: item.titleKey, external: isExternal(key) }" />
                 </div>

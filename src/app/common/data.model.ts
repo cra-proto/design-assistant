@@ -293,10 +293,10 @@ export interface TreeNodeData {
     en: LangData;
     fr: LangData;
   };
-  // AI generated metadata workflow
-  metadataReview?: MetadataReview;
   // User notes
   notes?: PageNotes;
+  // AI generated metadata workflow
+  metadataReview?: MetadataReview;
   // Persisted issue-analysis reports
   issueReports?: {
     en?: { alerts?: AlertIssuesReport; doormats?: DoormatIssuesReport };

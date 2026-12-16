@@ -362,7 +362,14 @@ ${rubricEntries}
     const content = !prompts ? this.rebuildSharedFile() : this.rebuildPromptFile(tool, prompts);
     const toolLC = tool.toLowerCase();
     try {
-      const result = await this.exportGitHubService.createPullRequestForPrompts(toolLC, `src/app/common/prompts/${toolLC}.prompts.ts`, `${toolLC}.prompts.ts`, content);
+      const result = await this.exportGitHubService.createPullRequest(
+        `prompts/update-${toolLC}`,
+        `src/app/common/prompts/${toolLC}.prompts.ts`,
+        `${toolLC}.prompts.ts`,
+        content,
+        `Update ${toolLC} prompts`,
+        `Update to ${toolLC} prompts via Design Assistant.`,
+      );
       this.pullRequestUrl = result.prUrl;
     } catch (error) {
       console.error('Failed to create PR:', error);

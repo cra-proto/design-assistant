@@ -37,7 +37,7 @@ export interface BatchPageTasks {
 const BATCH_SIZE = 100; // the API's per-request limit
 
 /** Lookups against the task DB (synced daily from Airtable, published pages only). Every `path` can be a path or a full Canada.ca URL. Errors are thrown for the caller to handle.
- *  INDEXING OF H1 DATA IS NOT COMPLETE. DO NOT INTEGRATE THIS INTO OTHER COMPONENTS YET!
+ *  INDEXING OF H1 DATA IS NOT COMPLETE. WAIT UNTIL DEC 21, 2026 TO PUSH INTEGRATIONS LIVE
  */
 @Injectable({ providedIn: 'root' })
 export class TasksService {
@@ -69,7 +69,7 @@ export class TasksService {
     return items;
   }
 
-  /** Gets the first 100 tasks with their page counts */
+  /** Gets the first 2000 tasks with their page counts */
   private getTasks(cursor?: string): Promise<Paged<TaskSummary>> {
     return this.get('tasks', { cursor });
   }
@@ -89,7 +89,7 @@ export class TasksService {
     return this.taskList;
   }
 
-  /** Gets the first 100 live pages associated to a task (including H1 and opp lang path) */
+  /** Gets the first 2000 live pages associated to a task (including H1 and opp lang path) */
   private getTaskPages(taskId: string, cursor?: string): Promise<Paged<TaskPage>> {
     return this.get('taskPages', { taskId, cursor });
   }
@@ -146,5 +146,17 @@ export class TasksService {
       result.invalid.push(...invalid);
     }
     return result;
+  }
+
+  /** Gets tasks for each English/French page pair (paths or URLs), merged across both languages and de-duplicated by ID */
+  public async getTasksForPairs(pairs: { en?: string; fr?: string }[]): Promise<PageTask[][]> {
+    const urls = pairs.flatMap(({ en, fr }) => [en, fr]).filter((url): url is string => !!url);
+    if (!urls.length) return pairs.map(() => []);
+    const { tasks } = await this.getPageTasksBatch(urls);
+    return pairs.map(({ en, fr }) => {
+      const byId = new Map<string, PageTask>();
+      for (const task of [...(tasks.get(en ?? '') ?? []), ...(tasks.get(fr ?? '') ?? [])]) byId.set(task.taskId, task);
+      return [...byId.values()];
+    });
   }
 }

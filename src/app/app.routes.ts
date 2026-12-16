@@ -284,6 +284,11 @@ export const routes: Routes = [
         loadComponent: () => import('./views/toolbox/dev-tools/prompt-editor-backup/prompt-editor.component').then((m) => m.PromptEditorBackupComponent),
         title: 'dev.prompts._title.backup',
       },
+      {
+        path: 'upload-report',
+        loadComponent: () => import('./views/toolbox/dev-tools/upload-report/upload-report.component').then((m) => m.UploadReportComponent),
+        title: 'dev.uploadReport._title',
+      },
     ],
   },
   //404

@@ -643,7 +643,7 @@ export class ExportPagesComponent {
       ? `<div class="mrgn-tp-md">
             <div class="row">
                 <ul class="toc lst-spcd col-md-12">
-                    <li class="col-md-4 col-sm-6"><a class="list-group-item active" href="https://github.com/${this.gitHubData().owner}/${repo}" target="_blank">${this.translate.instant('project.github._title')}</a></li>
+                    <li class="col-md-4 col-sm-6"><a class="list-group-item active" href="https://github.com/${this.gitHubData().owner}/${repo}" rel="noopener" target="_blank">${this.translate.instant('project.github._title')}</a></li>
                 </ul>
             </div>
          </div>\n`
@@ -691,7 +691,7 @@ export class ExportPagesComponent {
         .map((pair) => {
           const rowStatus = statusClassMap[pair.status] ?? '';
           const enCell = paths.has(pair.en.path)
-            ? `<a href="${generateUrl(pair.en.path, 'protoUT', this.gitHubData().owner, repo)}" target="_blank"
+            ? `<a href="${generateUrl(pair.en.path, 'protoUT', this.gitHubData().owner, repo)}" rel="noopener" target="_blank"
               data-versions='[
                 {"label": "${viewCanada}", "href":"${pair.en.url}"},
                 {"label": "${viewUPD}", "href":"${generateUrl(pair.en.path, 'upd', undefined, undefined, this.translate.currentLang() ?? undefined)}"}
@@ -699,7 +699,7 @@ export class ExportPagesComponent {
               ]'>${pair.en.label ?? pair.en.path}</a>`
             : `<i class="fa fa-minus"></i>`;
           const frCell = paths.has(pair.fr.path)
-            ? `<a href="${generateUrl(pair.fr.path, 'protoUT', this.gitHubData().owner, repo)}" target="_blank"
+            ? `<a href="${generateUrl(pair.fr.path, 'protoUT', this.gitHubData().owner, repo)}" rel="noopener" target="_blank"
               data-versions='[
                 {"label": "${viewCanada}", "href":"${pair.fr.url}"},
                 {"label": "${viewUPD}", "href":"${generateUrl(pair.fr.path, 'upd', undefined, undefined, this.translate.currentLang() ?? undefined)}"}

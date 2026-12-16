@@ -23,7 +23,7 @@
     </p-tab>
     <p-tab [value]="11" class="surface-card border-1 border-bottom-none surface-border hover:bg-primary-light">
       <div class="flex align-content-center gap-2">
-        {{ 'dev.prompts.pr._title' | translate }}
+        {{ 'common.openPR' | translate }}
         @if (hasChanges()) {
           <span class="material-icons-outlined text-primary">change_circle</span>
         }
@@ -243,7 +243,7 @@
             <pre #filePreview><code class="language-typescript">{{ prompts ? rebuildPromptFile(tabs[selectedPromptTab()].tool, prompts) : rebuildSharedFile() }}</code></pre>
           </p-fieldset>
           <!--Open PR-->
-          <p-button [disabled]="!signInService.user()" [label]="'dev.prompts.button.openPR' | translate" (onClick)="openPullRequest(tabs[selectedPromptTab()].tool, prompts)" icon="pi pi-send" />
+          <p-button [disabled]="!signInService.user()" [label]="'common.openPR' | translate" (onClick)="openPullRequest(tabs[selectedPromptTab()].tool, prompts)" icon="pi pi-send" />
         } @else {
           <p-message icon="pi pi-info-circle" severity="info">{{ 'dev.prompts.pr.noChangesMessage' | translate }}</p-message>
         }

@@ -30,12 +30,12 @@
           @if (row.en) {
             <div>
               <span class="font-bold">{{ 'languages.links.label.linkText' | translate }}</span>
-              <a [href]="buildHighlightUrl(selectedPage().en, row.en.label)" target="_blank">{{ row.en.label }}</a>
+              <a [href]="buildHighlightUrl(selectedPage().en, row.en.label)" rel="noopener" target="_blank">{{ row.en.label }}</a>
             </div>
 
             <div>
               <span class="font-bold">{{ 'languages.links.label.linkUrl' | translate }}</span>
-              <a [href]="row.en.url" target="_blank">{{ row.en.url }}</a>
+              <a [href]="row.en.url" rel="noopener" target="_blank">{{ row.en.url }}</a>
             </div>
 
             @if (row.linkStatusEn) {
@@ -53,7 +53,7 @@
               <div class="mt-3">
                 <span class="font-bold">{{ 'languages.links.label.frEquivalent' | translate }}</span>
                 @if (row.expectedFr) {
-                  <a [href]="row.expectedFr" [innerHTML]="row.highlightedFr" target="_blank"></a>
+                  <a [href]="row.expectedFr" [innerHTML]="row.highlightedFr" rel="noopener" target="_blank"></a>
                 } @else {
                   {{ 'languages.links.notIndexed' | translate }}
                 }
@@ -67,11 +67,11 @@
           @if (row.fr) {
             <div>
               <span class="font-bold">{{ 'languages.links.label.linkText' | translate }}</span>
-              <a [href]="buildHighlightUrl(selectedPage().fr, row.fr.label)" target="_blank">{{ row.fr.label }}</a>
+              <a [href]="buildHighlightUrl(selectedPage().fr, row.fr.label)" rel="noopener" target="_blank">{{ row.fr.label }}</a>
             </div>
             <div>
               <span class="font-bold">{{ 'languages.links.label.linkUrl' | translate }}</span>
-              <a [href]="row.fr.url" target="_blank">{{ row.fr.url }}</a>
+              <a [href]="row.fr.url" rel="noopener" target="_blank">{{ row.fr.url }}</a>
             </div>
             @if (row.linkStatusFr) {
               <div>
@@ -88,7 +88,7 @@
               <div class="mt-3">
                 <span class="font-bold">{{ 'languages.links.label.enEquivalent' | translate }}</span>
                 @if (row.expectedEn) {
-                  <a [href]="row.expectedEn" [innerHTML]="row.highlightedEn" target="_blank"></a>
+                  <a [href]="row.expectedEn" [innerHTML]="row.highlightedEn" rel="noopener" target="_blank"></a>
                 } @else {
                   {{ 'languages.links.notIndexed' | translate }}
                 }

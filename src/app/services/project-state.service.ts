@@ -1,12 +1,11 @@
 import { computed, effect, inject, Injectable, signal } from '@angular/core';
 
-import { marker } from '@colsen1991/ngx-translate-extract-marker';
 import { TranslateService } from '@ngx-translate/core';
 
 import { MessageService, TreeNode } from 'primeng/api';
 
 import { ProjectStorageService } from '../services/storage/project-storage.service';
-import { AirtableService } from './data-sources/airtable.service';
+import { TasksService } from './data-sources/tasks.service';
 import { UpdService } from './data-sources/upd.service';
 import { VanityService } from './data-sources/vanity.service';
 import { FetchService } from './fetch.service';
@@ -21,7 +20,7 @@ import { generatePath, generateUrl, getUrlLang } from '../utilities/html/link.ut
 
 import { STOP_WORDS } from '../common/url-word-exclusions.config';
 
-import { FlattenedTreeNode, TableColumn } from '../common/data-patch.model';
+import { FlattenedTreeNode } from '../common/data-patch.model';
 import {
   AlertIssuesReport,
   DoormatIssuesReport,
@@ -34,7 +33,6 @@ import {
   ProjectPhase,
   SourceVersion,
   TopicPagePlan,
-  TreeNodeAction,
   TreeNodeData,
   TreeNodeTypes,
 } from '../common/data.model';
@@ -64,7 +62,7 @@ export class ProjectStateService {
   private readonly projectStorageService = inject(ProjectStorageService);
   private readonly collaboratorService = inject(CollaboratorService);
   private readonly fetchService = inject(FetchService);
-  private readonly airtableService = inject(AirtableService);
+  private readonly tasksService = inject(TasksService);
   private readonly updService = inject(UpdService);
   private readonly vanityService = inject(VanityService);
   private readonly usageService = inject(UsageService);
@@ -213,6 +211,16 @@ export class ProjectStateService {
   public async setProject(project: Project, mode: 'load' | 'update' = 'load') {
     this.project.set(project);
     if (mode === 'load') {
+      // Backfill tasks for nodes that don't have them yet (legacy data or a failed lookup)
+      const missingTasks: TreeNode[] = [];
+      const collect = (nodes: TreeNode[]) => {
+        for (const node of nodes) {
+          if (node.data && node.data.tasks === undefined) missingTasks.push(node);
+          if (node.children?.length) collect(node.children);
+        }
+      };
+      collect(project.projectData);
+      await this.assignTasks(missingTasks);
       //Refresh live data if project is missing properties (for patching legacy data)
       const [major, minor] = String(project.version ?? '0.0.0')
         .split('.')
@@ -926,196 +934,6 @@ export class ProjectStateService {
     console.log('Project reset');
   }
 
-  public flattenTree(): FlattenedTreeNode[] {
-    const tree = this.project().projectData;
-    const flatNodes: FlattenedTreeNode[] = [];
-
-    const walk = (nodes: TreeNode<TreeNodeData>[]) => {
-      for (const node of nodes) {
-        const data = node.data;
-        if (!data) continue;
-        const lang = data.lang ?? 'en';
-        flatNodes.push({
-          //English
-          enPath: data.path.en,
-          enH1: data.prototype?.en.h1 ?? '',
-          enDoubleH1: data.prototype?.en.doubleH1 ?? '',
-          enVanity: data.vanity?.en ?? [],
-          //French
-          frPath: data.path.fr,
-          frH1: data.prototype?.fr.h1 ?? '',
-          frDoubleH1: data.prototype?.fr.doubleH1 ?? '',
-          frVanity: data.vanity?.fr ?? [],
-          //Status
-          inScope: data.status.inScope,
-          isNew: data.status.isNew,
-          isMoved: data.status.isMoved,
-          isROT: data.status.isROT,
-          isArchived: data.prototype?.en.isArchived ?? data.prototype?.fr.isArchived ?? false,
-          noindex: data.prototype?.en.noindex ?? data.prototype?.fr.noindex ?? false,
-          //Actions
-          actions: this.computeActions(data),
-          //Problems
-          isOrphan: data.live?.en.isOrphan ?? data.live?.fr.isOrphan ?? false,
-          //Notes
-          issue: data.notes?.issue ?? '',
-          solution: data.notes?.solution ?? '',
-          //Data
-          template: data.prototype?.[lang].template ?? '',
-          linksToPortal: data.live?.en.linksToPortal ?? data.live?.fr.linksToPortal ?? false,
-          linksToSignIn: data.live?.en.linksToSignIn ?? data.live?.fr.linksToSignIn ?? false,
-          hasChatbot: data.live?.en.hasChatbot ?? data.live?.fr.hasChatbot ?? false,
-          task: data.task?.[lang] ?? [],
-          visits: data.visits?.[lang] ?? undefined,
-          updLink: '',
-          wordCount: data.live?.[lang].wordCount,
-          fleschKincaid: data.prototype?.[lang].fleschKincaid,
-          gunningFog: data.prototype?.[lang].gunningFog,
-          linkCount: data.live?.[lang].linkCount,
-          phoneNumbers: [...new Set([...(data.live?.en.phoneNumbers ?? []), ...(data.live?.fr.phoneNumbers ?? [])])],
-          lastModified: data.live?.[lang]?.lastModified ? new Date(data.live[lang]!.lastModified!) : undefined,
-          lastPublished: data.live?.[lang]?.lastPublished ? new Date(data.live[lang]!.lastPublished!) : undefined,
-          //Owner
-          owner: data.live?.[lang].owner ?? '',
-          email: data.live?.[lang].email ?? '',
-          //Metadata (prototype)
-          titleEN: data.prototype?.en.title ?? '',
-          descriptionEN: data.prototype?.en.description ?? '',
-          keywordsEN: data.prototype?.en.keywords ?? '',
-          titleFR: data.prototype?.fr.title ?? '',
-          descriptionFR: data.prototype?.fr.description ?? '',
-          keywordsFR: data.prototype?.fr.keywords ?? '',
-          //AI Metadata
-          aiDescriptionEN: data.metadataReview?.en.description,
-          aiKeywordsEN: data.metadataReview?.en.keywords,
-          aiDescriptionFR: data.metadataReview?.fr.description,
-          aiKeywordsFR: data.metadataReview?.fr.keywords,
-          aiModel: data.metadataReview?.model,
-          aiGeneratedAt: data.metadataReview?.generatedAt,
-        });
-
-        if (node.children?.length) {
-          walk(node.children);
-        }
-      }
-    };
-
-    walk(tree);
-    return flatNodes;
-  }
-
-  public readonly treeTableColumns = computed<TableColumn[]>(() => {
-    const lang = this.currentLang().startsWith('fr') ? 'fr' : 'en';
-    const enPrimary = lang !== 'fr' ? true : false;
-    const frPrimary = lang === 'fr' ? true : false;
-
-    const enData: TableColumn[] = [
-      { field: 'enH1', label: this.translate.instant('inventory.header.enH1'), type: 'text', frozen: enPrimary, group: 'english', visibleByDefault: enPrimary, dataSection: ['prototype', 'en', 'h1'] },
-      { field: 'enDoubleH1', label: this.translate.instant('inventory.header.enDoubleH1'), type: 'text', group: 'english', visibleByDefault: false, dataSection: ['prototype', 'en', 'doubleH1'] },
-      { field: 'enPath', label: this.translate.instant('inventory.header.enPath'), type: 'url', group: 'english', visibleByDefault: false, dataSection: ['path', 'en'] },
-      { field: 'enVanity', label: this.translate.instant('inventory.header.enVanity'), type: 'array', group: 'english', visibleByDefault: false, dataSection: ['vanity', 'en'] },
-    ];
-    const frData: TableColumn[] = [
-      { field: 'frH1', label: this.translate.instant('inventory.header.frH1'), type: 'text', frozen: frPrimary, group: 'french', visibleByDefault: frPrimary, dataSection: ['prototype', 'fr', 'h1'] },
-      { field: 'frDoubleH1', label: this.translate.instant('inventory.header.frDoubleH1'), type: 'text', group: 'french', visibleByDefault: false, dataSection: ['prototype', 'fr', 'doubleH1'] },
-      { field: 'frPath', label: this.translate.instant('inventory.header.frPath'), type: 'url', group: 'french', visibleByDefault: false, dataSection: ['path', 'fr'] },
-      { field: 'frVanity', label: this.translate.instant('inventory.header.frVanity'), type: 'array', group: 'french', visibleByDefault: false, dataSection: ['vanity', 'fr'] },
-    ];
-
-    const order = lang === 'fr' ? [frData, enData] : [enData, frData];
-
-    const langColumns = order.flat();
-
-    return [
-      ...langColumns,
-      //Status
-      { field: 'inScope', label: this.translate.instant('inventory.header.inScope'), type: 'boolean', group: 'status', visibleByDefault: true, dataSection: ['status', 'inScope'] },
-      { field: 'isNew', label: this.translate.instant('inventory.header.isNew'), type: 'boolean', group: 'status', visibleByDefault: true, dataSection: ['status', 'isNew'] },
-      { field: 'isMoved', label: this.translate.instant('inventory.header.isMoved'), type: 'boolean', group: 'status', visibleByDefault: true, dataSection: ['status', 'isMoved'] },
-      { field: 'isROT', label: this.translate.instant('inventory.header.isROT'), type: 'boolean', group: 'status', visibleByDefault: true, dataSection: ['status', 'isROT'] },
-      {
-        field: 'isArchived',
-        label: this.translate.instant('inventory.header.archiveStatus'),
-        type: 'boolean',
-        group: 'status',
-        visibleByDefault: false,
-        dataSection: ['prototype', 'lang', 'isArchived'],
-      },
-      { field: 'noindex', label: this.translate.instant('inventory.header.noindex'), type: 'boolean', group: 'status', visibleByDefault: false, dataSection: ['prototype', 'lang', 'noindex'] },
-      //Actions
-      { field: 'actions', label: this.translate.instant('inventory.header.actions'), type: 'tags', group: 'actions', visibleByDefault: true, dataSection: [] },
-      //Notes
-      { field: 'issue', label: this.translate.instant('inventory.header.issue'), type: 'textArea', group: 'notes', visibleByDefault: true, dataSection: ['notes', 'issue'] },
-      { field: 'solution', label: this.translate.instant('inventory.header.solution'), type: 'textArea', group: 'notes', visibleByDefault: true, dataSection: ['notes', 'solution'] },
-      //Problems
-      { field: 'isOrphan', label: this.translate.instant('inventory.header.isOrphan'), type: 'boolean', group: 'problems', visibleByDefault: false, dataSection: ['prototype', 'lang', 'isOrphan'] },
-      //ADD 404's!!!
-      //Data
-      { field: 'template', label: this.translate.instant('inventory.header.template'), type: 'template', group: 'pageData', visibleByDefault: true, dataSection: ['prototype', 'lang', 'template'] },
-      { field: 'linksToPortal', label: this.translate.instant('inventory.header.linksToPortal'), type: 'boolean', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      { field: 'linksToSignIn', label: this.translate.instant('inventory.header.linksToSignIn'), type: 'boolean', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      { field: 'hasChatbot', label: this.translate.instant('inventory.header.hasChatbot'), type: 'boolean', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      { field: 'task', label: this.translate.instant('inventory.header.task'), type: 'array', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      { field: 'visits', label: this.translate.instant('inventory.header.visits'), type: 'number', group: 'pageData', visibleByDefault: true, dataSection: [] },
-      { field: 'updLink', label: this.translate.instant('inventory.header.updLink'), type: 'upd', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      { field: 'fleschKincaid', label: this.translate.instant('common.readability.fleschKincaid'), type: 'number', group: 'pageData', visibleByDefault: true, dataSection: [] },
-      { field: 'gunningFog', label: this.translate.instant('common.readability.gunningFog'), type: 'number', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      { field: 'wordCount', label: this.translate.instant('inventory.header.wordCount'), type: 'number', group: 'pageData', visibleByDefault: true, dataSection: [] },
-      { field: 'linkCount', label: this.translate.instant('inventory.header.linkCount'), type: 'number', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      { field: 'phoneNumbers', label: this.translate.instant('inventory.header.phoneNumbers'), type: 'array', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      { field: 'lastModified', label: this.translate.instant('inventory.header.lastModified'), type: 'date', group: 'pageData', visibleByDefault: true, dataSection: [] },
-      { field: 'lastPublished', label: this.translate.instant('inventory.header.lastPublished'), type: 'date', group: 'pageData', visibleByDefault: false, dataSection: [] },
-      //Owner
-      { field: 'owner', label: this.translate.instant('inventory.header.owner'), type: 'text', group: 'owner', visibleByDefault: true, dataSection: [] },
-      { field: 'email', label: this.translate.instant('inventory.header.email'), type: 'text', group: 'owner', visibleByDefault: false, dataSection: [] },
-      //Metadata & AI metadata
-      { field: 'titleEN', label: this.translate.instant('inventory.header.titleEN'), type: 'text', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'titleFR', label: this.translate.instant('inventory.header.titleFR'), type: 'text', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'descriptionEN', label: this.translate.instant('inventory.header.descriptionEN'), type: 'longText', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'aiDescriptionEN', label: this.translate.instant('inventory.header.ai.descriptionEN'), type: 'aiText', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'descriptionFR', label: this.translate.instant('inventory.header.descriptionFR'), type: 'longText', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'aiDescriptionFR', label: this.translate.instant('inventory.header.ai.descriptionFR'), type: 'aiText', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'keywordsEN', label: this.translate.instant('inventory.header.keywordsEN'), type: 'longText', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'aiKeywordsEN', label: this.translate.instant('inventory.header.ai.keywordsEN'), type: 'aiText', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'keywordsFR', label: this.translate.instant('inventory.header.keywordsFR'), type: 'longText', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'aiKeywordsFR', label: this.translate.instant('inventory.header.ai.keywordsFR'), type: 'aiText', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      //AI Metadata
-      { field: 'aiModel', label: this.translate.instant('inventory.header.ai.model'), type: 'text', group: 'metadata', visibleByDefault: false, dataSection: [] },
-      { field: 'aiGeneratedAt', label: this.translate.instant('inventory.header.ai.date'), type: 'date', group: 'metadata', visibleByDefault: false, dataSection: [] },
-    ];
-  });
-
-  private computeActions(data: TreeNodeData): TreeNodeAction[] {
-    const actions: TreeNodeAction[] = [];
-    const isNew = data.status.isNew;
-    const isROT = data.status.isROT;
-    const is404Proto = data.prototype?.en.is404;
-    const is404Live = data.live?.en.is404;
-
-    const isMoved = data.status.isMoved;
-    const parentProto = data.prototype?.en.parentPath;
-    const parentLive = data.live?.en.parentPath;
-
-    //console.log(isMoved)
-    //console.log(parentProto);
-    //console.log(parentLive);
-
-    if (isROT && !is404Live) {
-      actions.push({ key: marker('actions.isROT.unpublish'), severity: 'danger' });
-    } else if (isNew) {
-      if (!is404Live) {
-        actions.push({ key: marker('actions.isNew.monitor'), severity: 'secondary' });
-      } else if (is404Proto) {
-        actions.push({ key: marker('actions.isNew.createProto'), severity: 'info' });
-      } else if (!is404Proto) {
-        actions.push({ key: marker('actions.isNew.createLive'), severity: 'info' });
-      }
-    } else if (isMoved && parentProto !== parentLive) {
-      actions.push({ key: marker('actions.isMoved.movePage'), severity: 'warn' });
-    }
-    return actions;
-  }
-
   public exportTreeAsCsv() {
     const tree = this.project().projectData;
     const rows: string[] = [];
@@ -1213,7 +1031,7 @@ export class ProjectStateService {
             data.prototype?.en?.linksToPortal || data.prototype?.fr?.linksToPortal ? yes : no,
             data.prototype?.en?.linksToSignIn || data.prototype?.fr?.linksToSignIn ? yes : no,
             data.prototype?.en?.hasChatbot || data.prototype?.fr?.hasChatbot ? yes : no,
-            JSON.stringify(data.task?.[lang]?.join('; ') ?? ''),
+            JSON.stringify(data.tasks?.map((task) => (lang === 'en' ? task.nameEN : task.nameFR)).join('; ') ?? ''),
             JSON.stringify([...new Set([...(data.prototype?.en?.phoneNumbers ?? []), ...(data.prototype?.fr?.phoneNumbers ?? [])])].join('; ')),
             data.visits?.[lang] ?? -1,
             Math.min(data.prototype?.[lang]?.fleschKincaid ?? -1, data.prototype?.[lang]?.gunningFog ?? -1),
@@ -1564,7 +1382,7 @@ export class ProjectStateService {
     return breadcrumbs;
   }
 
-  public async refreshNode(node: TreeNode, urlVersion: SourceVersion, fetchLive = false, missingOnly = false) {
+  public async refreshNode(node: TreeNode, urlVersion: SourceVersion, fetchLive = false, missingOnly = false, lookupTasks = true) {
     const version = urlVersion.startsWith('proto') ? 'prototype' : urlVersion.startsWith('base') ? 'baseline' : 'live';
     const source = fetchLive ? 'live' : urlVersion;
     const sourceType = source.endsWith('UT') ? 'local' : source.endsWith('GH') ? 'github' : 'live';
@@ -1579,9 +1397,8 @@ export class ProjectStateService {
       // Live URLs for json, airtable & UPD lookups
       const liveEnUrl = generateUrl(data.path.en, 'live');
       const liveFrUrl = generateUrl(data.path.fr, 'live');
-      // Load UPD, Airtable, & vanity data
+      // Load UPD & vanity URL data
       await this.updService.fetchData();
-      await this.airtableService.fetchTasks();
       await this.vanityService.fetchData();
 
       // Fetch EN
@@ -1738,16 +1555,27 @@ export class ProjectStateService {
         en: this.updService.findVisitsByUrl(liveEnUrl.replace('https://', '')) ?? -1,
         fr: this.updService.findVisitsByUrl(liveFrUrl.replace('https://', '')) ?? -1,
       };
-      data.task = {
-        en: this.airtableService.findTaskNamesByUrl(liveEnUrl, 'en'),
-        fr: this.airtableService.findTaskNamesByUrl(liveFrUrl, 'fr'),
-      };
       data.vanity = {
         en: this.vanityService.findVanitiesByDestination(liveEnUrl ?? ''),
         fr: this.vanityService.findVanitiesByDestination(liveFrUrl ?? ''),
       };
+      if (lookupTasks) await this.assignTasks([node]);
       this.setModifiedDate();
     });
+  }
+
+  /** Looks up tasks for many nodes in one batch. Also removes the legacy `task` field. */
+  private async assignTasks(nodes: TreeNode[]): Promise<void> {
+    if (!nodes.length) return;
+    try {
+      const results = await this.tasksService.getTasksForPairs(nodes.map((node) => ({ en: generateUrl(node.data.path.en, 'live'), fr: generateUrl(node.data.path.fr, 'live') })));
+      nodes.forEach((node, i) => {
+        node.data.tasks = results[i];
+        delete (node.data as { task?: unknown }).task;
+      });
+    } catch (error) {
+      console.warn('Task lookup failed; tasks were not refreshed', error);
+    }
   }
 
   private mergeMissingOnly<T extends object>(existing: T | undefined, updates: Partial<T>): T {
@@ -1774,9 +1602,10 @@ export class ProjectStateService {
 
     await this.withLoading(paths, version, async () => {
       for (const node of nodesToRefresh) {
-        await this.refreshNode(node, urlVersion, fetchLive, onlyMissing);
+        await this.refreshNode(node, urlVersion, fetchLive, onlyMissing, false);
       }
     });
+    await this.assignTasks(nodesToRefresh);
   }
 
   //TODO: automate whatever we can!
@@ -1851,7 +1680,7 @@ export class ProjectStateService {
     const data: TreeNodeData = {
       lang: lang,
       path: { en: placeholderPathEN, fr: placeholderPathFR },
-      task: { en: [], fr: [] },
+      tasks: [],
       visits: { en: -1, fr: -1 },
       vanity: { en: [], fr: [] },
       status: {

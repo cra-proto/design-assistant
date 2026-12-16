@@ -1,0 +1,25 @@
+:host {
+  display: block;
+}
+:host ::ng-deep .p-fileupload-header {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  border: none;
+}
+:host ::ng-deep .p-fileupload-content {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  border: none;
+}
+:host ::ng-deep .p-fileupload .p-progressbar {
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 0 !important;
+  display: none !important;
+  border: none !important;
+}
+::ng-deep .p-fileupload {
+  --p-fileupload-content-gap: 0rem;
+}

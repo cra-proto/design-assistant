@@ -23,7 +23,7 @@
     </p-tab>
     <p-tab [value]="11" class="surface-card border-1 border-bottom-none surface-border hover:bg-primary-light">
       <div class="flex align-content-center gap-2">
-        {{ 'dev.prompts.pr._title' | translate }}
+        {{ 'common.openPR' | translate }}
         @if (hasChanges()) {
           <span class="material-icons-outlined text-primary">change_circle</span>
         }
@@ -551,7 +551,7 @@
             [disabled]="
               !signInService.user() || (isExamplesTab(tabs[selectedPromptTab()]) && hasInvalidExampleJson()) || (tabs[selectedPromptTab()].tool === 'Page' && hasInvalidAlertRewriteOutputSchema())
             "
-            [label]="'dev.prompts.button.openPR' | translate"
+            [label]="'common.openPR' | translate"
             (onClick)="openPullRequest(tabs[selectedPromptTab()])"
             icon="pi pi-send"
           />
