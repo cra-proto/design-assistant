@@ -30,11 +30,11 @@ export interface VanityEntry {
  ***** REPORT CONFIGURATION *****
  ********************************/
 
-/** Columns required for detecting report types */
+/** Columns required for detecting report types. If these change, make sure you update extraction fxn too! */
 const REQUIRED_COLUMNS: Record<ReportType, string[]> = {
   noindex: ['Template', 'No index', 'Public path', 'Last Published date', 'Last Unpublished date'],
-  visits: ['Title', 'Current status', 'URL', 'Visits'],
-  vanities: ['Vanity', 'Destination Page URL (Final)'],
+  visits: ['Title', 'Page status', 'URL', 'Visits'],
+  vanities: ['Vanity URL', 'Destination link (Final)'],
 };
 
 /** Internal test and training sections that should NOT be crawled */
@@ -149,7 +149,8 @@ export function extractVisits(rows: Record<string, string>[]): VisitEntry[] {
   const entries: VisitEntry[] = [];
   for (const row of rows) {
     const url = row['URL']?.trim();
-    if (!url || row['Current status']?.trim().toLowerCase() !== 'live') continue;
+    const statuses = (row['Page status'] ?? '').split(',').map((s) => s.trim().toLowerCase());
+    if (!url || !statuses.includes('live')) continue;
     const visits = parseInt((row['Visits'] ?? '').replace(/,/g, ''), 10);
     entries.push({ url, title: row['Title']?.trim() ?? '', visits: Number.isNaN(visits) ? 0 : visits });
   }
@@ -160,8 +161,8 @@ export function extractVisits(rows: Record<string, string>[]): VisitEntry[] {
 export function extractVanities(rows: Record<string, string>[]): VanityEntry[] {
   const map = new Map<string, string[]>();
   for (const row of rows) {
-    const vanity = row['Vanity']?.trim();
-    const destination = row['Destination Page URL (Final)']?.trim().split('?')[0];
+    const vanity = row['Vanity URL']?.trim();
+    const destination = row['Destination link (Final)']?.trim().split('?')[0];
     if (!vanity || !destination) continue;
     map.set(destination, [...(map.get(destination) ?? []), vanity]);
   }
