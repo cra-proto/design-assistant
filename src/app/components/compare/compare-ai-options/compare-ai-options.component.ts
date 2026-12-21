@@ -10,7 +10,9 @@ import { MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { FieldsetModule } from 'primeng/fieldset';
+import { IftaLabelModule } from 'primeng/iftalabel';
 import { RadioButtonModule } from 'primeng/radiobutton';
+import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 
 import { OpenRouterService } from '../../../services/ai/openrouter.service';
@@ -31,7 +33,7 @@ import { PagePrompts } from '../../../common/prompts/page.prompts';
  */
 @Component({
   selector: 'aida-compare-ai-options',
-  imports: [CommonModule, FormsModule, TranslatePipe, AccordionModule, ButtonModule, DialogModule, FieldsetModule, RadioButtonModule, TooltipModule],
+  imports: [CommonModule, FormsModule, TranslatePipe, AccordionModule, ButtonModule, DialogModule, FieldsetModule, IftaLabelModule, RadioButtonModule, TextareaModule, TooltipModule],
   templateUrl: './compare-ai-options.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -79,6 +81,8 @@ export class CompareAiOptionsComponent {
       { label: this.translate.instant('compare.aiOptions.prompt.tense.future'), value: 'future' as AiTenseOption },
     ];
   }
+
+  /** User defined prompt input */
 
   protected toggleAiDrawer(): void {
     this.compareService.aiDrawerVisible.update((v) => !v);

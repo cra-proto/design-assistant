@@ -73,7 +73,7 @@
                   <ul class="m-0 p-2 pl-4">
                     @for (page of pages; track page.en.path) {
                       <li class="mb-1">
-                        <span>{{ page[projectCache.uiLang()].h1 }}</span>
+                        <span>{{ page[projectCache.uiLang()].h1 || ('tasks.h1Unavailable' | translate) }}</span>
                         <span [aidaTooltip]="page[projectCache.uiLang()].path" class="block text-sm font-medium text-color-secondary">
                           {{ '/' + page[projectCache.uiLang()].path.split('/').pop() }}
                         </span>

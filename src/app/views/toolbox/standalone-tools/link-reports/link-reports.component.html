@@ -87,6 +87,7 @@
                     <p>{{ table.description | translate }}</p>
                   </div>
                   <div class="flex gap-2">
+                    <p-button [label]="'common.exportCSV' | translate" (onClick)="exportCsv(selectedTable())" icon="pi pi-download" outlined styleClass="h-2.75rem" />
                     @if (table.button; as btn) {
                       <p-button [icon]="btn.icon" [label]="btn.text | translate" (onClick)="btn.action()" styleClass="h-2.75rem" />
                     }

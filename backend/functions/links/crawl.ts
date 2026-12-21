@@ -97,12 +97,21 @@ async function crawl({ loc, lastmod, source = 'sitemap' }: CrawlJob): Promise<vo
   const lang = langOf(path);
 
   // Opposite-language page from <link rel="alternate" hreflang="...">
-  const pairPath = $('link[rel="alternate"][hreflang]')
+  const hreflangPair = $('link[rel="alternate"][hreflang]')
     .toArray()
     .filter((el) => $(el).attr('hreflang') !== lang)
     .map((el) => normalizePath($(el).attr('href') ?? '', loc))
     .find((p): p is string => !!p && p !== path);
-  if (!pairPath) console.warn(`No hreflang pair found for ${path}`);
+
+  // Fallback: the language toggle link, for pages missing hreflang metadata
+  const togglePair = $('#wb-lng a[lang][href]')
+    .toArray()
+    .filter((el) => $(el).attr('lang') !== lang)
+    .map((el) => normalizePath($(el).attr('href') ?? '', loc))
+    .find((p): p is string => !!p && p !== path);
+
+  const pairPath = hreflangPair ?? togglePair;
+  if (!pairPath) console.warn(`No language pair found for ${path}`);
 
   // Outgoing links: <main> and breadcrumb, keyed by kind#toPath
   const edges = extractEdges($, path, loc);

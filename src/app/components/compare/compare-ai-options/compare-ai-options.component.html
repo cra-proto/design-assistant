@@ -58,6 +58,23 @@
                 </div>
               }
             </div>
+          } @else if (compareService.selectedPrompt() === 'User') {
+            <div class="ml-5 mt-2">
+              <p-iftalabel>
+                <textarea
+                  id="userPrompt"
+                  [ngModel]="compareAiService.userDefinedPrompt()"
+                  (ngModelChange)="compareAiService.userDefinedPrompt.set($event)"
+                  class="secondary-outline min-h-6rem"
+                  autoResize="true"
+                  fluid
+                  pTextarea
+                  rows="3"
+                  variant="outlined"
+                ></textarea>
+                <label for="userPrompt">{{ 'compare.aiOptions.prompt.user' | translate }}</label>
+              </p-iftalabel>
+            </div>
           }
         </p-accordion-content>
       </p-accordion-panel>

@@ -6,7 +6,7 @@ export const db = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
 });
 
 /** Increase when crawl.ts starts storing new fields, so sync.ts recrawls every page once */
-export const CRAWL_VERSION = 2;
+export const CRAWL_VERSION = 3;
 
 export const PAGES = process.env.PAGES_TABLE!;
 export const LINKS = process.env.LINKS_TABLE!;

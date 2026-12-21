@@ -36,12 +36,13 @@ function markForTranslation() {
   marker('aiPrompt.skills.canadaCaStyle');
   marker('aiPrompt.skills.linkWriting');
 
-  marker('aiPrompt.page.headings');
-  marker('aiPrompt.page.doormats');
-  marker('aiPrompt.page.plainLanguage');
-  marker('aiPrompt.page.tense');
   marker('aiPrompt.page.alertRewrite');
   marker('aiPrompt.page.alertExamples');
+  marker('aiPrompt.page.doormats');
+  marker('aiPrompt.page.headings');
+  marker('aiPrompt.page.plainLanguage');
+  marker('aiPrompt.page.tense');
+  marker('aiPrompt.page.userDefined');
 
   marker('aiPrompt.problem.alertsProblems');
   marker('aiPrompt.problem.doormatIssues');
@@ -196,10 +197,11 @@ export enum SkillPromptKey {
 //Page task fragments
 export enum PagePromptKey {
   AlertRewrite = 'aiPrompt.page.alertRewrite',
-  Headings = 'aiPrompt.page.headings',
   Doormats = 'aiPrompt.page.doormats',
+  Headings = 'aiPrompt.page.headings',
   PlainLanguage = 'aiPrompt.page.plainLanguage',
   Tense = 'aiPrompt.page.tense',
+  User = 'aiPrompt.page.userDefined',
 }
 
 //Problem task fragments

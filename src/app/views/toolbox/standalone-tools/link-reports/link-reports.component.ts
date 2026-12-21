@@ -19,6 +19,7 @@ import { ToggleButtonModule } from 'primeng/togglebutton';
 
 import { LinksService, OutgoingLink, Paged, PageItem, Referrer } from '../../../../services/data-sources/links.service';
 import { StyleCardService } from '../../../../services/style-card.service';
+import { LinkReportToCsvService } from './link-reports-to-csv.service';
 import { AiVerdict, LinkTextCheckerService } from './link-text-checker.service';
 
 import { LinkContext } from '../../../../utilities/html/extract-content.util';
@@ -84,6 +85,7 @@ export interface LinkTextProblem {
  ** QA reports: referring link text, outgoing link text
  ** Raw data: referring links (main), referring links (breadcrumb), child paths, outgoing links (main & breadcrumb)
  ** Alternate lookups: all pages; belonging to an author group, with a specific html pattern, with a specific template, with AJAX content, etc.
+ ** Note: Add some "Problems" reports to backend (not tied to a URL lookup) - shared opp lang pages, opp lang page doesn't point back, no opp lang page, paired to a same lang page,
  */
 @Component({
   selector: 'aida-referring-links',
@@ -111,6 +113,7 @@ export class LinkReportsComponent {
   protected readonly styleCardService = inject(StyleCardService);
   private readonly linksService = inject(LinksService);
   private readonly linkTextCheckerService = inject(LinkTextCheckerService);
+  private readonly linkReportToCsvService = inject(LinkReportToCsvService);
 
   protected pageUrl = '';
   protected readonly prod = environment.production;
@@ -374,6 +377,14 @@ export class LinkReportsComponent {
     const config = this.tableOptions[table];
     return config && (config.data() || config.loading?.()) ? config : null;
   });
+
+  protected exportCsv(key: string | null) {
+    if (!key) return;
+    const option = this.tableOptions[key];
+    if (!option) return;
+    const page = this.enUrl() ?? 'unknown'; //TODO: adjust for when we can toggle EN/FR reports
+    this.linkReportToCsvService.exportAsCsv(page, key, option.columns, option.data()?.items ?? []);
+  }
 
   /********** END OF TABLE CONFIGURATION **********/
 
