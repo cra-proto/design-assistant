@@ -1,6 +1,6 @@
-import { OutputKey, PromptConfig, RoleKey, RubricKey, ToolsPromptKey } from './prompt.model';
+import { OutputKey, PromptConfig, RoleKey, RubricKey, ToolsPromptKey } from './_prompt.enum';
 
-export const ToolsPrompts: Record<ToolsPromptKey, PromptConfig> = {
+export const ToolsPrompts = {
   [ToolsPromptKey.Metadata]: {
     role: RoleKey.SeoExpert,
     task: 'Generate a new SEO meta description and a list of target keywords for a webpage in both English and French. The French and English versions should be closely aligned in meaning but localized appropriately, not just translated word-for-word.',
@@ -91,4 +91,4 @@ Consider abbreviations and synonyms.`,
     output: OutputKey.Json,
     jsonSchema: `{"verdict":"match|mismatch|uncertain","confidence":0..1,"rationale":"one short sentence"}`,
   },
-};
+} satisfies Record<ToolsPromptKey, PromptConfig>;

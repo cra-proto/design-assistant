@@ -19,12 +19,14 @@ import { TagModule } from 'primeng/tag';
 import { ToggleButtonModule } from 'primeng/togglebutton';
 
 import { LinksService, OutgoingLink, Paged, PageItem, Referrer, splitByAnchor } from '../../../../services/data-sources/links.service';
+import { FetchService } from '../../../../services/fetch.service';
 import { StyleCardService } from '../../../../services/style-card.service';
-import { LinkReportToCsvService } from './link-reports-to-csv.service';
+import { LinkReportToCsvService } from './services/link-reports-to-csv.service';
 import { AiVerdict, LinkTextCheckerService } from './services/link-text-checker.service';
 
 import { LinkContext } from '../../../../utilities/html/extract-content.util';
 import { generateUrl, getUrlLang, isValidUrl, normalizePath, normalizeUrl } from '../../../../utilities/html/link.util';
+import { normalizeText } from '../../../../utilities/html/normalizer.util';
 
 import { environment } from '../../../../../environments/environment';
 
@@ -36,7 +38,7 @@ interface CountRow {
   fr: number | null;
 }
 
-type TableRow = Referrer | PageItem | OutgoingLink | OutgoingText;
+type TableRow = Referrer | PageItem | OutgoingLink | OutgoingText | H1ImpactRow | AnchorImpactRow;
 
 type LinkImpactOption = 'unpublish' | 'move' | 'h1' | 'anchor' | 'ajax';
 type LinkQAOption = 'refText' | 'refEnFr' | 'outText' | 'outEnFr';
@@ -51,7 +53,9 @@ interface TabConfig {
   selectedReport: WritableSignal<LinkImpactOption | LinkQAOption | LinkDataOption | null>;
 }
 
-type CellType = 'text' | 'list' | 'date' | 'status' | 'linkContext' | 'textProblem' | 'aiVerdict';
+type CellType = 'text' | 'boolean' | 'list' | 'date' | 'status' | 'linkContext' | 'textProblem' | 'aiVerdict' | 'linkAndTextList';
+
+type Verdict = AiVerdict | 'pending' | 'loading' | null;
 
 interface ColumnConfig {
   header: string;
@@ -63,21 +67,38 @@ interface TableOption {
   title: string;
   description?: string;
   toggle?: WritableSignal<boolean>;
-  button?: { text: string; action: () => void; icon?: string };
+  button?: { text: string; action: () => void; icon?: string; loading?: Signal<boolean> };
   emptyMessage: string;
   columns: ColumnConfig[];
   data: Signal<Paged<TableRow> | null | undefined>;
   loading?: Signal<boolean>;
 }
 
+/** Anchor impact table rows */
+export interface AnchorImpactRow {
+  anchor: string; // "#section-id"
+  context: { title: string | null; missingAnchor: boolean }; // what the anchor points to on this page
+  refs: { path: string; text: string }[]; // each referring page with the link text it uses
+  texts: string[]; // unique link texts
+}
+
+/** H1 impact table rows */
+export interface H1ImpactRow {
+  refText: string; // link text used for the page
+  verdict: Verdict;
+  paths: string[]; // pages using this text
+}
+
+/** Outgoing link text QA rows */
 export type OutgoingText = OutgoingLink & {
   hash?: string;
   dest: string;
   context: LinkContext | null;
   problem: LinkTextProblem | null;
-  verdict: AiVerdict | null | 'pending' | 'loading';
+  verdict: Verdict;
 };
 
+/** Outgoing link text QA problem cell */
 export interface LinkTextProblem {
   sharedWith: string[]; // other destination paths using the same text
   multipleTexts: boolean;
@@ -121,6 +142,7 @@ export class LinkReportsComponent {
   private readonly linksService = inject(LinksService);
   private readonly linkTextCheckerService = inject(LinkTextCheckerService);
   private readonly linkReportToCsvService = inject(LinkReportToCsvService);
+  private readonly fetchService = inject(FetchService);
 
   protected pageUrl = '';
   protected readonly prod = environment.production;
@@ -139,6 +161,11 @@ export class LinkReportsComponent {
   protected readonly loadingCount = signal<boolean>(false);
 
   /** Impact report signals */
+  protected readonly h1ImpactReport = signal<Paged<H1ImpactRow> | null>(null);
+  protected readonly anchorImpactReport = signal<Paged<AnchorImpactRow> | null>(null);
+
+  protected readonly currentH1Context = signal<LinkContext | null>(null);
+  protected readonly plannedH1Context = signal<LinkContext | null>(null);
 
   /** QA report signals  */
   protected readonly refTextReport = signal<Paged<Referrer> | null>(null);
@@ -146,7 +173,6 @@ export class LinkReportsComponent {
   protected readonly outTextReport = signal<Paged<OutgoingText> | null>(null);
   protected readonly outEnFrReport = signal<Paged<OutgoingLink> | null>(null);
 
-  protected readonly showOutTextProblems = signal<boolean>(true);
   protected readonly loadingOutTextReport = signal<boolean>(false);
   protected readonly outTextContexts = signal<(LinkContext | null)[]>([]);
 
@@ -162,6 +188,12 @@ export class LinkReportsComponent {
   public readonly selectedDataReport = signal<LinkDataOption | null>(null);
   protected readonly selectedTable = signal<LinkImpactOption | LinkQAOption | LinkDataOption | null>(null);
 
+  /** Latest AI run per report */
+  private readonly aiRuns = new Map<WritableSignal<unknown>, number>();
+
+  /** Show all rows or just problems */
+  protected readonly showProblems = signal<boolean>(true);
+
   /** Reset data signals to default values (leave UI signals alone) */
   private resetSignals() {
     /** Selected page URLs */
@@ -172,12 +204,16 @@ export class LinkReportsComponent {
     this.hasCountError.set(false);
     this.loadingCount.set(true);
     /** Impact report signals */
+    this.h1ImpactReport.set(null);
+    this.anchorImpactReport.set(null);
+
+    this.currentH1Context.set(null);
+    this.plannedH1Context.set(null);
     /**TODO */
     /** QA report signals  */
     this.refTextReport.set(null);
     this.refEnFrReport.set(null);
     this.outTextReport.set(null);
-    this.showOutTextProblems.set(true);
     this.loadingOutTextReport.set(false);
     this.outEnFrReport.set(null);
     /** Raw data report signals */
@@ -190,6 +226,7 @@ export class LinkReportsComponent {
     this.selectedQAReport.set(null);
     this.selectedDataReport.set(null);
     this.selectedTable.set(null);
+    this.showProblems.set(true);
   }
 
   /********** END OF SIGNALS AND OTHER VARIABLES **********/
@@ -198,10 +235,30 @@ export class LinkReportsComponent {
    ********** START OF COMPUTED ROWS (FOR TOGGLEABLE REPORTS) **********
    *********************************************************************/
 
-  /** Outgoing text report rows - shows all rows or just rows with problems */
+  /** Impact: H1 change report table - true while any H1 impact row is waiting for an AI verdict */
+  protected readonly judgingH1 = computed(() => !!this.h1ImpactReport()?.items.some((row) => row.verdict === 'loading'));
+
+  /** Impact: H1 change report rows - shows all rows or just rows with problems */
+  protected readonly h1ImpactRows = computed(() => {
+    const allRows = this.h1ImpactReport();
+    if (!allRows || !this.showProblems()) return allRows;
+    return {
+      ...allRows,
+      items: allRows.items.filter((row) => {
+        const v = row.verdict;
+        const badVerdict = typeof v === 'object' && v !== null && (v.verdict === 'mismatch' || v.verdict === 'uncertain');
+        return v === 'pending' || v === 'loading' || badVerdict;
+      }),
+    };
+  });
+
+  /** QA: Outgoing text table - true while any outgoing text row is waiting for an AI verdict */
+  protected readonly judgingOutText = computed(() => !!this.outTextReport()?.items.some((row) => row.verdict === 'loading'));
+
+  /** QA: Outgoing text report rows - shows all rows or just rows with problems */
   protected readonly outTextRows = computed(() => {
     const allRows = this.outTextReport();
-    if (!allRows || !this.showOutTextProblems()) return allRows;
+    if (!allRows || !this.showProblems()) return allRows;
     return {
       ...allRows,
       items: allRows.items.filter((row) => {
@@ -251,8 +308,8 @@ export class LinkReportsComponent {
     return this.forEnv([
       { label: this.translate.instant('linkReports.impact.option.unpublish'), value: 'unpublish' as LinkImpactOption, devOnly: true },
       { label: this.translate.instant('linkReports.impact.option.move'), value: 'move' as LinkImpactOption, devOnly: true },
-      { label: this.translate.instant('linkReports.impact.option.h1'), value: 'h1' as LinkImpactOption, devOnly: true },
-      { label: this.translate.instant('linkReports.impact.option.anchor'), value: 'anchor' as LinkImpactOption, devOnly: true },
+      { label: this.translate.instant('linkReports.impact.option.h1'), value: 'h1' as LinkImpactOption },
+      { label: this.translate.instant('linkReports.impact.option.anchor'), value: 'anchor' as LinkImpactOption },
       { label: this.translate.instant('linkReports.impact.option.ajax'), value: 'ajax' as LinkImpactOption, devOnly: true },
     ]);
   }
@@ -352,7 +409,7 @@ export class LinkReportsComponent {
     },
     //QA TABLES
     refText: {
-      title: marker('linkReports.data.option.mainRefLinks'),
+      title: marker('linkReports.qa.option.refText'),
       emptyMessage: marker('linkReports.noReferringLinks'),
       data: this.refTextReport,
       columns: [
@@ -361,9 +418,9 @@ export class LinkReportsComponent {
       ],
     },
     outText: {
-      title: marker('linkReports.data.option.outLinks'),
-      button: { text: marker('linkReports.data.button.genOutText'), action: () => this.generateOutTextReport(), icon: 'pi pi-sparkles' },
-      toggle: this.showOutTextProblems,
+      title: marker('linkReports.qa.option.outText'),
+      button: { text: marker('linkReports.button.aiLinkText'), action: () => this.generateOutTextReport(), icon: 'pi pi-sparkles', loading: this.judgingOutText },
+      toggle: this.showProblems,
       emptyMessage: marker('linkReports.noOutgoingLinks'),
       data: this.outTextRows,
       columns: [
@@ -376,6 +433,28 @@ export class LinkReportsComponent {
       loading: this.loadingOutTextReport,
     },
     //IMPACT TABLES
+    h1: {
+      title: marker('linkReports.impact.option.h1'),
+      toggle: this.showProblems,
+      emptyMessage: marker('linkReports.noReferringLinks'),
+      data: this.h1ImpactRows,
+      columns: [
+        { header: marker('linkReports.th.linkText'), field: 'refText', type: 'text' },
+        { header: marker('linkReports.th.aiVerdict'), field: 'verdict', type: 'aiVerdict' },
+        { header: marker('linkReports.th.referencedFrom'), field: 'paths', type: 'list' },
+      ],
+    },
+    anchor: {
+      title: marker('linkReports.impact.option.anchor'),
+      emptyMessage: marker('linkReports.noAnchorLinks'),
+      data: this.anchorImpactReport,
+      columns: [
+        { header: marker('linkReports.th.anchor'), field: 'anchor', type: 'text' },
+        { header: marker('linkReports.th.anchorContext'), field: 'context', type: 'linkContext' },
+        { header: marker('linkReports.th.referencedFrom'), field: 'refs', type: 'linkAndTextList' },
+        { header: marker('linkReports.th.uniqueLinkTexts'), field: 'texts', type: 'list' },
+      ],
+    },
   };
 
   protected readonly activeTable = computed(() => {
@@ -495,18 +574,118 @@ export class LinkReportsComponent {
    ******************************************************/
 
   private async generateImpactReport(path: string, mode: LinkImpactOption) {
+    const collator = new Intl.Collator(this.translate.currentLang() ?? 'EN-CA', { sensitivity: 'base' });
     switch (mode) {
       case 'unpublish':
         break;
       case 'move':
         break;
-      case 'h1':
+      case 'h1': {
+        if (this.mainRefLinksReport() === null) {
+          await this.getRawData(path, 'mainRefLinks');
+        }
+        const refReport = this.mainRefLinksReport();
+        if (!refReport) break;
+
+        // Current H1 (null if the page can't be fetched)
+        const context = await this.linkTextCheckerService.extractLinkContext(path);
+        this.currentH1Context.set(context);
+        this.plannedH1Context.set(context);
+
+        // Group links to the page itself (links with an anchor are skipped) by link text
+        const byText = new Map<string, { refText: string; paths: Set<string> }>();
+        for (const ref of refReport.items) {
+          for (const { hash, text } of ref.links) {
+            if (hash || !text) continue;
+            const key = normalizeText(text);
+            const entry = byText.get(key) ?? { refText: text, paths: new Set<string>() };
+            entry.paths.add(ref.fromPath);
+            byText.set(key, entry);
+          }
+        }
+
+        this.h1ImpactReport.set({
+          items: [...byText.values()]
+            .map(({ refText, paths }) => ({
+              refText,
+              verdict: context ? (this.linkTextCheckerService.judgeExactMatch(refText, context) ?? ('pending' as const)) : null,
+              paths: [...paths].sort(collator.compare),
+            }))
+            .sort((a, b) => b.paths.length - a.paths.length || collator.compare(a.refText, b.refText)),
+          nextCursor: refReport.nextCursor,
+        });
         break;
-      case 'anchor':
+      }
+      case 'anchor': {
+        if (this.mainRefLinksReport() === null) {
+          await this.getRawData(path, 'mainRefLinks');
+        }
+        const refReport = this.mainRefLinksReport();
+        if (!refReport) break;
+
+        // Current page, to check each anchor still exists (null if it can't be fetched)
+        const doc = await this.fetchService.fetchContent(path).catch(() => null);
+        const targetOf = (hash: string): AnchorImpactRow['context'] => {
+          if (!doc) return { title: null, missingAnchor: false };
+          const id = decodeURIComponent(hash);
+          const el = doc.getElementById(id) ?? doc.querySelector(`[name="${CSS.escape(id)}"]`);
+          if (!el) return { title: null, missingAnchor: true };
+          const text = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+          return { title: text.length > 50 ? `${text.slice(0, 49)}…` : text, missingAnchor: false };
+        };
+
+        // Group referring links by the anchor they point to (links without an anchor are skipped)
+        const byAnchor = new Map<string, { refs: Map<string, { path: string; text: string }>; texts: Set<string> }>();
+        for (const ref of refReport.items) {
+          for (const { hash, text } of ref.links) {
+            if (!hash) continue;
+            const entry = byAnchor.get(hash) ?? { refs: new Map(), texts: new Set<string>() };
+            entry.refs.set(`${ref.fromPath}|${text}`, { path: ref.fromPath, text });
+            if (text) entry.texts.add(text);
+            byAnchor.set(hash, entry);
+          }
+        }
+
+        this.anchorImpactReport.set({
+          items: [...byAnchor]
+            .map(([hash, { refs, texts }]) => ({
+              anchor: `#${hash}`,
+              context: targetOf(hash),
+              refs: [...refs.values()].sort((a, b) => collator.compare(a.path, b.path) || collator.compare(a.text, b.text)),
+              texts: [...texts].sort(collator.compare),
+            }))
+            .sort((a, b) => collator.compare(a.anchor, b.anchor)),
+          nextCursor: refReport.nextCursor,
+        });
         break;
+      }
       case 'ajax':
         break;
     }
+  }
+
+  /** H1 impact report: set context for planned H1 change */
+  protected setPlannedH1Context(title: string) {
+    this.plannedH1Context.update((context) => ({ ...(context ?? { source: 'canada', intro: null }), title }));
+  }
+
+  /** H1 impact report: update table for exact matches and set remainder to pending */
+  protected updateH1Match(currentH1Context: LinkContext | null, plannedH1Context: LinkContext | null) {
+    const report = this.h1ImpactReport();
+    if (!plannedH1Context || currentH1Context?.title === plannedH1Context?.title || !report) return;
+    this.h1ImpactReport.set({
+      ...report,
+      items: report.items.map((item) => ({ ...item, verdict: item.refText ? (this.linkTextCheckerService.judgeExactMatch(item.refText, plannedH1Context) ?? ('pending' as const)) : null })),
+    });
+  }
+
+  // H1 impact: every row is judged against the same (planned) H1
+  protected checkAiH1Match(linkContext: LinkContext | null) {
+    this.judgeRows(
+      this.h1ImpactReport,
+      (row) => row.refText,
+      () => linkContext,
+    );
   }
 
   /********** END OF IMPACT REPORT FUNCTIONS **********/
@@ -516,7 +695,6 @@ export class LinkReportsComponent {
    **************************************************/
 
   private outTextInitialRun = 0;
-  private outTextAiRun = 0;
 
   private async generateQAReport(path: string, mode: LinkQAOption) {
     const collator = new Intl.Collator(this.translate.currentLang() ?? 'EN-CA', { sensitivity: 'base' });
@@ -643,41 +821,49 @@ export class LinkReportsComponent {
     }
   }
 
-  private async generateOutTextReport() {
-    this.loadingOutTextReport.set(true);
-    const run = ++this.outTextAiRun;
-    try {
-      const items = this.outTextReport()?.items;
-      if (!items) return;
+  // outgoing link text: each row has its own destination context
+  private generateOutTextReport() {
+    this.judgeRows(
+      this.outTextReport,
+      (row) => row.texts[0],
+      (_row, i) => this.outTextContexts()[i],
+    );
+  }
 
-      //Update pending items to loading
-      this.outTextReport.set({
-        items: items.map((row) => {
-          const verdict = row.verdict === 'pending' ? 'loading' : row.verdict;
-          return { ...row, verdict };
-        }),
-      });
+  /********** END OF QA REPORT FUNCTIONS **********/
+
+  /******************************************************
+   ********** START OF SHARED REPORT FUNCTIONS **********
+   ******************************************************/
+
+  /** Sends every 'pending' row to the AI and fills in its verdict. Works for any report whose rows have a `verdict` field. */
+  private judgeRows<T extends { verdict: Verdict }>(report: WritableSignal<Paged<T> | null>, getText: (row: T) => string, getContext: (row: T, i: number) => LinkContext | null) {
+    const items = report()?.items;
+    if (!items) return;
+    const run = (this.aiRuns.get(report) ?? 0) + 1;
+    this.aiRuns.set(report, run);
+    try {
+      // Mark pending rows as loading
+      report.update((r) => r && { ...r, items: r.items.map((row) => (row.verdict === 'pending' ? ({ ...row, verdict: 'loading' } as T) : row)) });
 
       const setVerdict = (i: number, verdict: AiVerdict | null) => {
-        if (run !== this.outTextAiRun) return;
-        this.outTextReport.update((row) => (row ? { ...row, items: row.items.map((item, j) => (j === i ? { ...item, verdict } : item)) } : row));
+        if (run !== this.aiRuns.get(report)) return;
+        report.update((r) => r && { ...r, items: r.items.map((item, j) => (j === i ? ({ ...item, verdict } as T) : item)) });
       };
       items.forEach((row, i) => {
-        const context = this.outTextContexts()[i];
+        const context = getContext(row, i);
         if (!context || row.verdict !== 'pending') return;
         this.linkTextCheckerService
-          .judgeLinkText(row.texts[0], context)
-          .then((verd) => setVerdict(i, verd))
+          .judgeLinkText(getText(row), context)
+          .then((verdict) => setVerdict(i, verdict))
           .catch(() => setVerdict(i, null));
       });
     } catch (error) {
       console.log(error);
-    } finally {
-      this.loadingOutTextReport.set(false);
     }
   }
 
-  /********** END OF QA REPORT FUNCTIONS **********/
+  /********** END OF SHARED REPORT FUNCTIONS **********/
 
   /***********************************************
    ********** START OF TRANSLATION KEYS **********

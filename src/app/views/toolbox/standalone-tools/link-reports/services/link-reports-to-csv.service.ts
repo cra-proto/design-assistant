@@ -2,7 +2,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { TranslateService } from '@ngx-translate/core';
 
-import { LinkTextProblem } from './link-reports.component';
+import { LinkTextProblem } from '../link-reports.component';
 
 export interface CsvColumn {
   header: string; // translation key!
@@ -43,7 +43,12 @@ export class LinkReportToCsvService {
       return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().slice(0, 10);
     }
     if (type === 'status') return this.translate.instant(`linkReports.status.${value}`);
-    if (type === 'linkContext') return (value as { title?: string }).title ?? '';
+    if (type === 'boolean') return this.translate.instant(value ? 'common.yes' : 'common.no');
+    if (type === 'linkContext') {
+      const { title, missingAnchor } = value as { title: string | null; missingAnchor: boolean };
+      return missingAnchor ? this.translate.instant('linkReports.problem.anchorMissing') : (title ?? '');
+    }
+    if (type === 'linkAndTextList') return (value as { path: string; text: string }[]).map((r) => `${r.path} (${r.text})`).join('; ');
     if (type === 'textProblem') {
       const { multipleTexts, sharedWith, anchorMissing, notFound, redirectedTo } = value as LinkTextProblem;
       return [

@@ -1,4 +1,4 @@
-import { DoormatRewriteExample, DoormatRewriteExampleItem, DoormatRewriteExampleLanguage } from '../../../../../common/prompts/doormat-rewrite.examples';
+import { DoormatRewriteExample, DoormatRewriteExampleItem, DoormatRewriteExampleLanguage } from '../../../../../common/prompts/examples-doormat-rewrite';
 
 export type DoormatExampleFormat = 'final-only' | 'before-after';
 

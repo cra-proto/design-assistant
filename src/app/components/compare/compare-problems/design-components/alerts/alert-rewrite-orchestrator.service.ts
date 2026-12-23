@@ -10,13 +10,14 @@ import { AlertContextService } from './alert-context.service';
 import { AlertRewriteGuardService } from './alert-rewrite-guard.service';
 import { AlertRewriteIssueInput, AlertRewriteRepairCandidate, AlertRewriteResult, AlertRewriteService } from './alert-rewrite.service';
 
-import { findCraTerminologyViolations, getMatchedCraTerminology, resolveCraTerminologyEntries } from '../../../../../common/prompts/prompt.util';
+import { findCraTerminologyViolations, getMatchedCraTerminology, resolveCraTerminologyEntries } from '../../../../../common/prompts/_prompt.util';
 
 import { Lang } from '../../../../../common/data.model';
-import { PagePromptKey, ResolvedCraTerminologyEntry } from '../../../../../common/prompts/prompt.model';
+import { PagePromptKey } from '../../../../../common/prompts/_prompt.enum';
+import { ResolvedCraTerminologyEntry } from '../../../../../common/prompts/_prompt.model';
 
-import { CraTerminologyEntries, CraTerminologyInstructions } from '../../../../../common/prompts/cra-terminology.prompt';
 import { PagePrompts } from '../../../../../common/prompts/page.prompts';
+import { CraTerminologyEntries, CraTerminologyInstructions } from '../../../../../common/prompts/terminology.prompt';
 import { coerceInteractiveResultLeadIns, getReportableAlerts } from './alert-reportable.utils';
 
 export interface AlertRewriteFallbackNotice {

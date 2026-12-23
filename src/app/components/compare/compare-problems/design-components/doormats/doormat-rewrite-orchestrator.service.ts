@@ -5,22 +5,23 @@ import { TranslateService } from '@ngx-translate/core';
 import { firstValueFrom } from 'rxjs';
 
 import { OpenRouterService } from '../../../../../services/ai/openrouter.service';
+import { ChatMessage } from '../../../../../services/ai/prompt.service';
 import { HtmlNormalizationService } from '../../../../../services/html-normalization.service';
 import { DoormatAnalysisService } from './doormat-analysis.service';
 import { DoormatTemplateNormalizerService } from './doormat-template-normalizer.service';
 
-import { findCraTerminologyViolations, getCanadaCaStylePromptRules, getMatchedCraTerminology, getPromptTaskText, resolveCraTerminologyEntries } from '../../../../../common/prompts/prompt.util';
+import { findCraTerminologyViolations, getCanadaCaStylePromptRules, getMatchedCraTerminology, getPromptTaskText, resolveCraTerminologyEntries } from '../../../../../common/prompts/_prompt.util';
 
 import { MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE, MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE } from '../../../../../common/doormat-placeholder.config';
 import { DoormatSummary } from './doormat.config';
 
 import { DoormatIssueData, Lang, SourceVersion } from '../../../../../common/data.model';
-import { ChatMessage, PagePromptKey } from '../../../../../common/prompts/prompt.model';
+import { PagePromptKey } from '../../../../../common/prompts/_prompt.enum';
 
 import { environment } from '../../../../../../environments/environment';
-import { CraTerminologyEntries } from '../../../../../common/prompts/cra-terminology.prompt';
-import { DoormatRewriteExamples } from '../../../../../common/prompts/doormat-rewrite.examples';
+import { DoormatRewriteExamples } from '../../../../../common/prompts/examples-doormat-rewrite';
 import { PagePrompts } from '../../../../../common/prompts/page.prompts';
+import { CraTerminologyEntries } from '../../../../../common/prompts/terminology.prompt';
 import { selectDoormatExamples } from './doormat-example-selector';
 import { cleanAllDoormatTrailingPunctuation, cleanDoormatElementTrailingPunctuation } from './doormat-punctuation';
 

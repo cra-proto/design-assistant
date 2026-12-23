@@ -1,10 +1,11 @@
 import { Lang } from '../data.model';
-import { CraTerminologyViolation, PromptTask, ResolvedCraTerminologyEntry, SkillPromptKey } from './prompt.model';
+import { SkillPromptKey } from './_prompt.enum';
+import { CraTerminologyViolation, ResolvedCraTerminologyEntry } from './_prompt.model';
 
-import { CraTerminologyEntries } from './cra-terminology.prompt';
 import { SkillPrompts } from './skills.prompts';
+import { CraTerminologyEntries } from './terminology.prompt';
 
-export function getPromptTaskText(task: PromptTask): string {
+export function getPromptTaskText(task: string | { sections: { key: string; label: string; content: string }[] }): string {
   return typeof task === 'string' ? task : task.sections.map((section) => section.content).join('\n\n');
 }
 

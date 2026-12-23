@@ -36,26 +36,13 @@ import { StyleCardService } from '../../../../services/style-card.service';
 import { UserSettingsService } from '../../../../services/user-settings.service';
 import { CompareService } from '../../../tasks/compare-versions/compare-versions.service';
 
-import { getPromptTaskText } from '../../../../common/prompts/prompt.util';
+import { getPromptTaskText } from '../../../../common/prompts/_prompt.util';
 import { stringToDoc } from '../../../../utilities/html/extract-content.util';
 
-import {
-  AlertRewriteExample,
-  OutputKey,
-  PagePromptKey,
-  ProblemPromptKey,
-  PromptConfig,
-  PromptTask,
-  RoleKey,
-  RubricKey,
-  SkillPromptConfig,
-  SkillPromptKey,
-  SkillPromptRule,
-  StructuredPromptTask,
-  ToolsPromptKey,
-} from '../../../../common/prompts/prompt.model';
+import { OutputKey, PagePromptKey, ProblemsPromptKey, PromptConfig, RoleKey, RubricKey, SkillPromptKey, ToolsPromptKey } from '../../../../common/prompts/_prompt.enum';
+import { AlertRewriteExample, SkillPromptConfig, SkillPromptRule } from '../../../../common/prompts/_prompt.model';
 
-import { AlertRewriteExamples } from '../../../../common/prompts/alert-rewrite.examples';
+import { AlertRewriteExamples } from '../../../../common/prompts/examples-alert-rewrite';
 import { PagePrompts } from '../../../../common/prompts/page.prompts';
 import { ProblemPrompts } from '../../../../common/prompts/problems.prompts';
 import { OutputFragment, RoleFragment, RubricFragment } from '../../../../common/prompts/shared.prompts';
@@ -264,10 +251,6 @@ export class PromptEditorComponent {
     return typeof entry.promptText === 'object' && entry.promptText !== null && 'groups' in entry.promptText && typeof entry.promptText.groups === 'object' && entry.promptText.groups !== null;
   }
 
-  protected isStructuredPromptTask(task: PromptTask): task is StructuredPromptTask {
-    return typeof task === 'object' && task !== null && Array.isArray(task.sections);
-  }
-
   protected isAlertRewritePipeline(entry: PreviewEntry): boolean {
     return entry.enumKey === 'AlertRewrite';
   }
@@ -286,6 +269,10 @@ export class PromptEditorComponent {
 
   protected isExamplesTab(tab: TabConfig): boolean {
     return tab.exampleSets !== undefined;
+  }
+
+  isStructuredPromptTask(task: PromptConfig['task']): task is Exclude<PromptConfig['task'], string> {
+    return typeof task !== 'string';
   }
 
   protected readonly OutputKey = OutputKey;
@@ -357,10 +344,10 @@ export class PromptEditorComponent {
     promptText: PagePrompts[PagePromptKey[enumKey as keyof typeof PagePromptKey]],
   }));
 
-  problemPrompts: PromptEntry[] = Object.keys(ProblemPromptKey).map((enumKey) => ({
+  problemPrompts: PromptEntry[] = Object.keys(ProblemsPromptKey).map((enumKey) => ({
     enumKey,
-    translationKey: ProblemPromptKey[enumKey as keyof typeof ProblemPromptKey],
-    promptText: ProblemPrompts[ProblemPromptKey[enumKey as keyof typeof ProblemPromptKey]],
+    translationKey: ProblemsPromptKey[enumKey as keyof typeof ProblemsPromptKey],
+    promptText: ProblemPrompts[ProblemsPromptKey[enumKey as keyof typeof ProblemsPromptKey]],
   }));
 
   skillsPrompts: PromptEntry[] = Object.keys(SkillPromptKey).map((enumKey) => ({
@@ -374,7 +361,7 @@ export class PromptEditorComponent {
   }
 
   protected get doormatAnalysisPipeline() {
-    return ProblemPrompts[ProblemPromptKey.DoormatIssues].pipeline!;
+    return ProblemPrompts[ProblemsPromptKey.DoormatIssues].pipeline!;
   }
 
   protected get doormatContractHeading(): string {
@@ -827,10 +814,10 @@ export class PromptEditorComponent {
     }
 
     if (key.startsWith('contract:')) {
-      this.doormatAnalysisPipeline.modelContract[key.slice('contract:'.length)] = parsed as Record<string, unknown>;
+      (this.doormatAnalysisPipeline.modelContract as Record<string, unknown>)[key.slice('contract:'.length)] = parsed as Record<string, unknown>;
     } else {
       const categoryIndex = Number(key.slice('category:'.length));
-      this.doormatAnalysisPipeline.modelIssueCategories[categoryIndex] = parsed as Record<string, unknown>;
+      (this.doormatAnalysisPipeline.modelIssueCategories as Record<string, unknown>[])[categoryIndex] = parsed as Record<string, unknown>;
     }
     this.doormatAnalysisJsonErrors.update((errors) => {
       const updated = { ...errors };
@@ -850,7 +837,7 @@ export class PromptEditorComponent {
   }
 
   private buildAlertProblemsSections(): PromptPipelineSection[] {
-    const prompt = ProblemPrompts[ProblemPromptKey.AlertsProblems];
+    const prompt = ProblemPrompts[ProblemsPromptKey.AlertsProblems];
     const rubric = prompt.rubric.flatMap((key) => RubricFragment[key]);
 
     return [
@@ -1217,7 +1204,7 @@ export class PromptEditorComponent {
     }
 
     lines.push(
-      `    task: ${this.serializePromptTask(config.task)},`,
+      `    task: ${config.task},`,
       `    rubric: [${config.rubric.map((rubric) => `RubricKey.${this.getEnumKey(RubricKey, rubric)}`).join(', ')}],`,
       `    output: OutputKey.${this.getEnumKey(OutputKey, config.output)},`,
     );
@@ -1251,19 +1238,6 @@ export class PromptEditorComponent {
       return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
     }
     return `\`${value.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${')}\``;
-  }
-
-  private serializePromptTask(task: PromptTask): string {
-    if (typeof task === 'string') return this.toSourceStringLiteral(task);
-
-    const sections = task.sections
-      .map(
-        (section) =>
-          `        {\n          key: ${this.toSourceStringLiteral(section.key)},\n          label: ${this.toSourceStringLiteral(section.label)},\n          content: ${this.toSourceStringLiteral(section.content)},\n        },`,
-      )
-      .join('\n');
-
-    return `{\n      sections: [\n${sections}\n      ],\n    }`;
   }
 
   rebuildSkillsFile(): string {

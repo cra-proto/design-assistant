@@ -1,11 +1,14 @@
 /* eslint-disable @typescript-eslint/prefer-nullish-coalescing */
 import { Injectable } from '@angular/core';
 
-import { getCanadaCaStylePromptRules, getLinkWritingPromptRules } from '../../../../../common/prompts/prompt.util';
+import { ChatMessage } from '../../../../../services/ai/prompt.service';
 
-import { AlertRewriteExample, ChatMessage, PagePromptKey } from '../../../../../common/prompts/prompt.model';
+import { getCanadaCaStylePromptRules, getLinkWritingPromptRules } from '../../../../../common/prompts/_prompt.util';
 
-import { AlertRewriteExamples } from '../../../../../common/prompts/alert-rewrite.examples';
+import { PagePromptKey } from '../../../../../common/prompts/_prompt.enum';
+import { AlertRewriteExample } from '../../../../../common/prompts/_prompt.model';
+
+import { AlertRewriteExamples } from '../../../../../common/prompts/examples-alert-rewrite';
 import { PagePrompts } from '../../../../../common/prompts/page.prompts';
 import { OutputFragment, RoleFragment } from '../../../../../common/prompts/shared.prompts';
 import { countStructurallyStandaloneLinks } from './alert-link-structure.utils';
