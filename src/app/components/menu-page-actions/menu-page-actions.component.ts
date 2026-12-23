@@ -20,7 +20,7 @@ import { generateUrl } from '../../utilities/html/link.util';
 import { AidaLinks } from '../../common/aidaLinks.config';
 
 import { TreeNodeData } from '../../common/data.model';
-import { ToolsPromptKey } from '../../common/prompts/prompt.model';
+import { ToolsPromptKey } from '../../common/prompts/_prompt.enum';
 
 import { TooltipDirective } from '../../common/core/tooltip.directive';
 import { ToolsPrompts } from '../../common/prompts/tools.prompts';

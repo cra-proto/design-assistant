@@ -154,10 +154,10 @@ export class CompareSourceComponent implements OnDestroy {
 
     if (elements.length > 0) {
       this.hasChanges.emit(true);
+      console.log(`Source changes for review: ${elements.length}`);
     } else if (this.sourceSelectedView() === SourceViewType.LineByLine || this.sourceSelectedView() === SourceViewType.SideBySide) {
       this.hasChanges.emit(false);
     }
-    console.log(elements.length);
   }
 
   // Legend

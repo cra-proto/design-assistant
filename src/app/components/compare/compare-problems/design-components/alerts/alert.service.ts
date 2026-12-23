@@ -12,7 +12,7 @@ import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.conf
 import { AlertIssue, isNoAlertIssue } from './alert.config';
 
 import { AlertIssuesReport, AlertIssueTranslationData } from '../../../../../common/data.model';
-import { ProblemPromptKey, ToolsPromptKey } from '../../../../../common/prompts/prompt.model';
+import { ProblemsPromptKey, ToolsPromptKey } from '../../../../../common/prompts/_prompt.enum';
 
 import { ProblemPrompts } from '../../../../../common/prompts/problems.prompts';
 import { ToolsPrompts } from '../../../../../common/prompts/tools.prompts';
@@ -88,7 +88,7 @@ export class AlertService {
       return [];
     }
 
-    const responseText = await this.openRouter.getTextFromAI(ProblemPrompts[ProblemPromptKey.AlertsProblems], JSON.stringify(payload), preferredModel, 0);
+    const responseText = await this.openRouter.getTextFromAI(ProblemPrompts[ProblemsPromptKey.AlertsProblems], JSON.stringify(payload), preferredModel, 0);
     const parsedIssues = this.parseIssues(responseText);
     const visibleIssues = this.suppressDeferredIssues(parsedIssues);
     const contextValidatedIssues = this.suppressStructurallyInvalidHierarchyIssues(visibleIssues, payload);
@@ -486,7 +486,7 @@ export class AlertService {
     }
 
     const current = this.projectState.getAlertIssuesReport(pagePath);
-    if (!current || current.analyzedAt !== report.analyzedAt || current.analyzedHtmlHash !== report.analyzedHtmlHash) {
+    if (current?.analyzedAt !== report.analyzedAt || current?.analyzedHtmlHash !== report.analyzedHtmlHash) {
       this.setFrenchTranslationStatus(pagePath, translationRunId, 'failed');
       return;
     }

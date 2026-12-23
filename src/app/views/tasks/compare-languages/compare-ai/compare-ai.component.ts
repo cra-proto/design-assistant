@@ -12,7 +12,7 @@ import { LanguageDifference, ReviewLanguagesService } from '../compare-languages
 
 import { AI_PAID_MODELS } from '../../../../common/ai-models.config';
 
-import { ToolsPromptKey } from '../../../../common/prompts/prompt.model';
+import { ToolsPromptKey } from '../../../../common/prompts/_prompt.enum';
 
 import { ToolsPrompts } from '../../../../common/prompts/tools.prompts';
 

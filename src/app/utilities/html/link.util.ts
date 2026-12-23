@@ -74,7 +74,7 @@ export function normalizeUrl(input: string): string {
       url = ORIGIN + '/' + url;
     } else if (url.startsWith('www')) {
       url = 'https://' + url;
-    } else if (url.startsWith('canada.ca')) {
+    } else if (url.startsWith('canada')) {
       url = 'https://www.' + url;
     }
   } else if (url.startsWith('https://canada-preview.adobecqms.net/')) {

@@ -1,7 +1,7 @@
-import { OutputKey, ProblemPromptConfigs, ProblemPromptKey, RoleKey } from './prompt.model';
+import { OutputKey, ProblemsPromptKey, PromptConfig, RoleKey } from './_prompt.enum';
 
-export const ProblemPrompts: ProblemPromptConfigs = {
-  [ProblemPromptKey.AlertsProblems]: {
+export const ProblemPrompts = {
+  [ProblemsPromptKey.AlertsProblems]: {
     role: RoleKey.ContentDesigner,
     // Some exceptions are intentionally repeated in the category and output rules
     // because the model previously ignored or narrowed single mentions.
@@ -147,7 +147,7 @@ Return issue reports only. Do not rewrite alert HTML.
 }`,
     available: false,
   },
-  [ProblemPromptKey.DoormatIssues]: {
+  [ProblemsPromptKey.DoormatIssues]: {
     role: RoleKey.ContentDesigner,
     task: {
       sections: [
@@ -947,4 +947,4 @@ contract or schema.`,
       ],
     },
   },
-};
+} satisfies Record<ProblemsPromptKey, PromptConfig>;

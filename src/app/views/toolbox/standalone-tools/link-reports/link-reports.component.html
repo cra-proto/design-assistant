@@ -81,15 +81,46 @@
                 }
               </div>
               @if (activeTable(); as table) {
-                <div class="flex justify-content-between">
-                  <div>
+                <div class="flex justify-content-between w-limited">
+                  <div class="flex-1">
                     <h2 class="mb-0">{{ table.title | translate }}</h2>
                     <p>{{ table.description | translate }}</p>
+                    @if (selectedTable() === 'h1') {
+                      <p-input-group class="mb-3">
+                        <p-iftalabel class="flex-1">
+                          <input id="currentH1" [ngModel]="currentH1Context()?.title" class="secondary-outline" disabled fluid pInputText type="text" variant="outlined" />
+                          <label for="currentH1">{{ 'common.h1.current' | translate }}</label>
+                        </p-iftalabel>
+                        <p-iftalabel class="flex-1">
+                          <input
+                            id="plannedH1"
+                            [ngModel]="plannedH1Context()?.title"
+                            (blur)="updateH1Match(currentH1Context(), plannedH1Context())"
+                            (ngModelChange)="setPlannedH1Context($event)"
+                            class="secondary-outline"
+                            fluid
+                            pInputText
+                            type="text"
+                            variant="outlined"
+                          />
+                          <label for="plannedH1">{{ 'common.h1.planned' | translate }}</label>
+                        </p-iftalabel>
+                        <p-inputgroup-addon class="flex-shrink-0">
+                          <p-button
+                            [label]="'linkReports.button.aiLinkText' | translate"
+                            [loading]="judgingH1()"
+                            (onClick)="checkAiH1Match(plannedH1Context())"
+                            class="h-full white-space-nowrap"
+                            icon="pi pi-sparkles"
+                          />
+                        </p-inputgroup-addon>
+                      </p-input-group>
+                    }
                   </div>
-                  <div class="flex gap-2">
+                  <div class="flex gap-2 flex-shrink-0">
                     <p-button [label]="'common.exportCSV' | translate" (onClick)="exportCsv(selectedTable())" icon="pi pi-download" outlined styleClass="h-2.75rem" />
                     @if (table.button; as btn) {
-                      <p-button [icon]="btn.icon" [label]="btn.text | translate" (onClick)="btn.action()" styleClass="h-2.75rem" />
+                      <p-button [icon]="btn.icon" [label]="btn.text | translate" [loading]="btn.loading?.() ?? false" (onClick)="btn.action()" styleClass="h-2.75rem" />
                     }
                     @if (table.toggle) {
                       <p-togglebutton
@@ -118,7 +149,7 @@
                     <ng-template #body let-columns="columns" let-row>
                       <tr>
                         @for (col of columns; track col.field) {
-                          <td>
+                          <td class="vertical-align-top">
                             @switch (col.type) {
                               @case ('list') {
                                 <ul class="mt-0 -ml-4">
@@ -130,16 +161,38 @@
                               @case ('date') {
                                 <span class="white-space-nowrap">{{ row[col.field] | date: 'yyyy-MM-dd' }}</span>
                               }
+                              @case ('boolean') {
+                                <div class="text-center">
+                                  @if (row[col.field]) {
+                                    <i class="pi pi-check text-green text-xl"></i>
+                                  } @else {
+                                    <i class="pi pi-minus text-color-secondary text-2xl"></i>
+                                  }
+                                </div>
+                              }
                               @case ('status') {
                                 {{ 'linkReports.status.' + row[col.field] | translate }}
                               }
                               @case ('linkContext') {
                                 @let context = row[col.field];
-                                @if (context?.title) {
-                                  {{ context.title }}
+                                @if (context.missingAnchor) {
+                                  <p-tag [value]="'linkReports.problem.anchorMissing' | translate" severity="danger" />
+                                } @else if (context?.title) {
+                                  <span class="font-semibold">{{ context.title }}</span>
                                 } @else {
                                   <i class="pi pi-minus text-color-secondary text-2xl"></i>
                                 }
+                              }
+                              @case ('linkAndTextList') {
+                                <ul class="mt-0 -ml-4">
+                                  @for (page of row[col.field]; track $index) {
+                                    <li class="mb-1">
+                                      <span class="font-semibold">{{ page.text }}</span>
+                                      <br />
+                                      <span class="text-color-secondary white-space-nowrap text-sm">{{ page.path }}</span>
+                                    </li>
+                                  }
+                                </ul>
                               }
                               @case ('textProblem') {
                                 @let path = row[col.field];
@@ -176,8 +229,10 @@
                                   <i class="pi pi-spin pi-spinner text-color-secondary"></i>
                                 } @else if (verdict) {
                                   {{ 'linkReports.verdict.' + verdict.verdict | translate }} ({{ verdict.confidence | percent }})
-                                } @else if (!row.context) {
+                                } @else if (row.context === null) {
                                   {{ 'linkReports.verdict.noContext' | translate }}
+                                } @else if (row.problem?.anchorMissing || row.problem?.notFound) {
+                                  <i class="pi pi-minus text-color-secondary text-2xl"></i>
                                 } @else {
                                   {{ 'linkReports.verdict.noResponse' | translate }}
                                 }

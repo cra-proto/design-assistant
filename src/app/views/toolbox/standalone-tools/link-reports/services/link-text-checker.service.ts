@@ -6,7 +6,7 @@ import { FetchService, PageContentAndStatus } from '../../../../../services/fetc
 import { getAnchorLinkContext, getCanadaLinkContext, LinkContext } from '../../../../../utilities/html/extract-content.util';
 import { is404, normalizeUrl } from '../../../../../utilities/html/link.util';
 
-import { ToolsPromptKey } from '../../../../../common/prompts/prompt.model';
+import { ToolsPromptKey } from '../../../../../common/prompts/_prompt.enum';
 
 import { ToolsPrompts } from '../../../../../common/prompts/tools.prompts';
 

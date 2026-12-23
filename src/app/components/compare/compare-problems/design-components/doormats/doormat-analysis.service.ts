@@ -3,13 +3,14 @@ import { inject, Injectable, signal } from '@angular/core';
 import { TranslateService } from '@ngx-translate/core';
 
 import { OpenRouterService } from '../../../../../services/ai/openrouter.service';
+import { ChatMessage } from '../../../../../services/ai/prompt.service';
 import { UpdService } from '../../../../../services/data-sources/upd.service';
 import { FetchService, PageContentAndStatus } from '../../../../../services/fetch.service';
 import { ProjectCacheService } from '../../../../../services/project-cache.service';
 import { ProjectStateService } from '../../../../../services/project-state.service';
 import { DoormatService } from './doormat.service';
 
-import { getPromptTaskText } from '../../../../../common/prompts/prompt.util';
+import { getPromptTaskText } from '../../../../../common/prompts/_prompt.util';
 import { extractIntroductionParagraphs } from '../../../../../utilities/html/extract-introduction.util';
 import { hashString } from '../../../../../utilities/html/hash.util';
 import { generatePath, generateUrl } from '../../../../../utilities/html/link.util';
@@ -18,7 +19,7 @@ import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.conf
 import { DoormatAnalysis, DoormatFinding, DoormatSeverity, DoormatSummary, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
 
 import { DoormatIssuesReport, DoormatIssueTranslationData, SourceVersion } from '../../../../../common/data.model';
-import { ChatMessage, ProblemPromptKey } from '../../../../../common/prompts/prompt.model';
+import { ProblemsPromptKey } from '../../../../../common/prompts/_prompt.enum';
 
 import { environment } from '../../../../../../environments/environment';
 import { ProblemPrompts } from '../../../../../common/prompts/problems.prompts';
@@ -613,7 +614,7 @@ export class DoormatAnalysisService {
   }
 
   private getTaxonomy(): DoormatTaxonomy {
-    const pipeline = ProblemPrompts[ProblemPromptKey.DoormatIssues].pipeline!;
+    const pipeline = ProblemPrompts[ProblemsPromptKey.DoormatIssues].pipeline!;
     return {
       ...pipeline.modelContract,
       issue_categories: pipeline.modelIssueCategories as DoormatTaxonomyCategory[],
@@ -621,21 +622,21 @@ export class DoormatAnalysisService {
   }
 
   private buildCompactModelIssueContract(): string {
-    const pipeline = ProblemPrompts[ProblemPromptKey.DoormatIssues].pipeline!;
+    const pipeline = ProblemPrompts[ProblemsPromptKey.DoormatIssues].pipeline!;
     const contract: Record<string, unknown> = {
       instruction: pipeline.contractInstruction,
     };
     for (const key of Object.keys(pipeline.modelContract)) {
-      contract[key] = pipeline.modelContract[key];
+      contract[key] = pipeline.modelContract[key as keyof typeof pipeline.modelContract];
     }
     contract['allowed_issue_categories'] = pipeline.modelIssueCategories.map((category) =>
-      Object.fromEntries(pipeline.compactCategoryKeys.filter((key) => category[key] !== undefined).map((key) => [key, category[key]])),
+      Object.fromEntries(pipeline.compactCategoryKeys.filter((key) => category[key as keyof typeof category] !== undefined).map((key) => [key, category[key as keyof typeof category]])),
     );
     return `${pipeline.contractHeading}\n${JSON.stringify(contract)}`;
   }
 
   private buildAnalysisSystemPrompt(): string {
-    const prompt = ProblemPrompts[ProblemPromptKey.DoormatIssues];
+    const prompt = ProblemPrompts[ProblemsPromptKey.DoormatIssues];
     const pipeline = prompt.pipeline!;
     return [
       getPromptTaskText(prompt.task),
@@ -2309,7 +2310,7 @@ export class DoormatAnalysisService {
     }
 
     const current = this.projectState.getDoormatIssuesReport(pagePath);
-    if (!current || current.analyzedAt !== report.analyzedAt || current.analyzedHtmlHash !== report.analyzedHtmlHash) {
+    if (current?.analyzedAt !== report.analyzedAt || current?.analyzedHtmlHash !== report.analyzedHtmlHash) {
       this.setFrenchTranslationStatus(pagePath, translationRunId, 'failed');
       return;
     }

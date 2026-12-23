@@ -15,11 +15,11 @@ import { AlertService } from './compare-problems/design-components/alerts/alert.
 import { DoormatAnalysisService } from './compare-problems/design-components/doormats/doormat-analysis.service';
 import { DoormatRewriteOrchestratorService } from './compare-problems/design-components/doormats/doormat-rewrite-orchestrator.service';
 
-import { getPromptTaskText } from '../../common/prompts/prompt.util';
+import { getPromptTaskText } from '../../common/prompts/_prompt.util';
 
 import { AidaLinks } from '../../common/aidaLinks.config';
 
-import { PagePromptKey } from '../../common/prompts/prompt.model';
+import { PagePromptKey } from '../../common/prompts/_prompt.enum';
 
 import { PagePrompts } from '../../common/prompts/page.prompts';
 

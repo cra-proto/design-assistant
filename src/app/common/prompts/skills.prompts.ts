@@ -1,4 +1,5 @@
-import { SkillPromptKey, SkillPromptSet } from './prompt.model';
+import { SkillPromptKey } from './_prompt.enum';
+import { SkillPromptSet } from './_prompt.model';
 
 export const WELL_KNOWN_PUBLIC_ACRONYMS = {
   en: ['CRA', 'GST/HST', 'RCMP', 'RRSP', 'SIN', 'CPP', 'EI', 'TFSA'],

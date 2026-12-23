@@ -1,4 +1,4 @@
-import { OutputKey, RoleKey, RubricKey } from './prompt.model';
+import { OutputKey, RoleKey, RubricKey } from './_prompt.enum';
 
 export const RoleFragment: Record<RoleKey, string> = {
   [RoleKey.AlertRewrite]: 'You are an expert in Canada.ca alerts, accessibility, content design, and alert HTML rewriting.',

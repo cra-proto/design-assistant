@@ -1,6 +1,6 @@
-import { OutputKey, PagePromptConfigs, PagePromptKey, RoleKey, RubricKey } from './prompt.model';
+import { OutputKey, PagePromptKey, PromptConfig, RoleKey, RubricKey } from './_prompt.enum';
 
-export const PagePrompts: PagePromptConfigs = {
+export const PagePrompts = {
   [PagePromptKey.AlertRewrite]: {
     role: RoleKey.AlertRewrite,
     // Placeholder for the future PromptConfig migration. The working alert rewrite
@@ -11,7 +11,7 @@ export const PagePrompts: PagePromptConfigs = {
     task: 'Rewrite the supplied alerts, using identified issues where available, preserving valid content and returning safe alert replacements.',
     rubric: [RubricKey.NoCommentary],
     output: OutputKey.Json,
-    available: false,
+    available: true,
     pipeline: {
       styleRulesBase: [
         'Keep edits proportionate. Resolve selected issues and use selected examples only as style guidance.',
@@ -231,7 +231,7 @@ follow the loaded resource.
 }`,
     rubric: [RubricKey.NoCommentary, RubricKey.PreserveHtmlStructure],
     output: OutputKey.Html,
-    available: false,
+    available: true,
     pipeline: {
       canadaCaStyleHeading: '## Canada.ca style rules',
       protectedTerminologyInstruction:
@@ -317,4 +317,4 @@ Return only updated HTML code with no other commentary.`,
     output: OutputKey.Html,
     available: true,
   },
-};
+} satisfies Record<PagePromptKey, PromptConfig>;

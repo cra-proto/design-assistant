@@ -5,7 +5,7 @@ import { htmlProcessingResult } from '../../../services/html-normalization.servi
 import { AI_DEFAULT_MODEL, AiFreeModelOptions, AiPaidModelOptions } from '../../../common/ai-models.config';
 
 import { SourceVersion } from '../../../common/data.model';
-import { PagePromptKey } from '../../../common/prompts/prompt.model';
+import { PagePromptKey } from '../../../common/prompts/_prompt.enum';
 
 export type AiTaskOption = 'default' | 'models' | 'prompts';
 export type AiTenseOption = 'past' | 'present' | 'future';

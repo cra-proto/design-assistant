@@ -1,4 +1,6 @@
-import { CraTerminologyEntryConfig } from './prompt.model';
+import { marker } from '@colsen1991/ngx-translate-extract-marker';
+
+import { CraTerminologyEntryConfig } from './_prompt.model';
 
 export const CraTerminologyInstructions = {
   preserveAtomic: 'If retained, keep these source expressions complete and unchanged; they may be removed with the ideas they name, but do not shorten or replace them: {{terms}}.',
@@ -12,38 +14,38 @@ export const CraTerminologyEntries: readonly CraTerminologyEntryConfig[] = [
   {
     id: 'common-law-partner-en',
     language: 'en',
-    termKey: 'aiPrompt.craTerminology.terms.commonLawPartner',
+    termKey: marker('aiPrompt.craTerminology.terms.commonLawPartner'),
     introduction: 'allowed',
-    disallowedShortFormKeys: ['aiPrompt.craTerminology.shortForms.partner'],
+    disallowedShortFormKeys: [marker('aiPrompt.craTerminology.shortForms.partner')],
   },
   {
     id: 'conjoint-de-fait-fr',
     language: 'fr',
-    termKey: 'aiPrompt.craTerminology.terms.commonLawPartner',
+    termKey: marker('aiPrompt.craTerminology.terms.commonLawPartner'),
     introduction: 'allowed',
-    disallowedShortFormKeys: ['aiPrompt.craTerminology.shortForms.partner'],
+    disallowedShortFormKeys: [marker('aiPrompt.craTerminology.shortForms.partner')],
   },
   {
     id: 'royal-assent-en',
     language: 'en',
-    termKey: 'aiPrompt.craTerminology.terms.royalAssent',
+    termKey: marker('aiPrompt.craTerminology.terms.royalAssent'),
     introduction: 'source-only',
-    disallowedShortFormKeys: ['aiPrompt.craTerminology.shortForms.royalAssent'],
+    disallowedShortFormKeys: [marker('aiPrompt.craTerminology.shortForms.royalAssent')],
     additionalInstructions: [CraTerminologyInstructions.royalAssentStatus],
   },
   {
     id: 'sanction-royale-fr',
     language: 'fr',
-    termKey: 'aiPrompt.craTerminology.terms.royalAssent',
+    termKey: marker('aiPrompt.craTerminology.terms.royalAssent'),
     introduction: 'source-only',
-    disallowedShortFormKeys: ['aiPrompt.craTerminology.shortForms.royalAssent'],
+    disallowedShortFormKeys: [marker('aiPrompt.craTerminology.shortForms.royalAssent')],
     additionalInstructions: [CraTerminologyInstructions.royalAssentStatus],
   },
   {
     id: 'retenues-sur-la-paie-fr',
     language: 'fr',
-    termKey: 'aiPrompt.craTerminology.terms.payrollDeductions',
+    termKey: marker('aiPrompt.craTerminology.terms.payrollDeductions'),
     introduction: 'allowed',
-    disallowedShortFormKeys: ['aiPrompt.craTerminology.shortForms.payrollDeductions'],
+    disallowedShortFormKeys: [marker('aiPrompt.craTerminology.shortForms.payrollDeductions')],
   },
 ];
