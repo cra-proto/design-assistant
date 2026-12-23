@@ -67,6 +67,7 @@
           <!-- Apply a template -->
           <p-tabpanel value="4">
             <aida-compare-templates
+              [applyingDraft]="applyingTopicDraft()"
               [pagePath]="compareService.selectedPage()"
               [sourceHtml]="(compareService.modifiedHtml() ?? compareService.originalHtml())?.html ?? ''"
               (generatedHtml)="onGeneratedTopicHtml($event)"

@@ -460,8 +460,12 @@ export class ProjectStateService {
 
   public getTopicPagePlan(path: string): TopicPagePlan | null {
     const match = this.findNodeAndLanguageByPath(path);
-    const plan = match?.node.data?.templatePlans?.topic;
-    return plan ? structuredClone(plan) : null;
+    const stored = match?.node.data?.templatePlans?.topic;
+    if (!stored || !match) return null;
+    const plan = 'sourceLanguage' in stored ? (stored.sourceLanguage === match.lang ? stored : null) : stored[match.lang];
+    const rootLanguage = plan ? getUrlLang(plan.rootUrl) : null;
+    if (!plan || plan.sourceLanguage !== match.lang || (rootLanguage && rootLanguage !== match.lang)) return null;
+    return structuredClone(plan);
   }
 
   public setTopicPagePlan(path: string, plan: TopicPagePlan): boolean {
@@ -472,7 +476,10 @@ export class ProjectStateService {
     }
 
     match.node.data.templatePlans ??= {};
-    match.node.data.templatePlans.topic = structuredClone(plan);
+    const stored = match.node.data.templatePlans.topic;
+    const plans: Partial<Record<'en' | 'fr', TopicPagePlan>> = stored && 'sourceLanguage' in stored ? { [stored.sourceLanguage]: stored } : { ...(stored ?? {}) };
+    plans[match.lang] = structuredClone(plan);
+    match.node.data.templatePlans.topic = plans;
     this.project.update((project) => ({
       ...project,
       projectData: [...project.projectData],
@@ -484,8 +491,16 @@ export class ProjectStateService {
   public clearTopicPagePlan(path: string): boolean {
     const match = this.findNodeAndLanguageByPath(path);
     const templatePlans = match?.node.data?.templatePlans;
-    if (!match?.node.data || !templatePlans?.topic) return false;
-    delete templatePlans.topic;
+    const stored = templatePlans?.topic;
+    if (!match?.node.data || !stored) return false;
+    if ('sourceLanguage' in stored) {
+      if (stored.sourceLanguage !== match.lang) return false;
+      delete templatePlans.topic;
+    } else {
+      if (!stored[match.lang]) return false;
+      delete stored[match.lang];
+      if (!Object.keys(stored).length) delete templatePlans.topic;
+    }
     if (!Object.keys(templatePlans).length) delete match.node.data.templatePlans;
     this.project.update((project) => ({
       ...project,

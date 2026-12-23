@@ -12,6 +12,7 @@ import { CompareRenderedComponent } from '../../../components/compare/compare-re
 import { CompareSelectComponent } from '../../../components/compare/compare-select/compare-select.component';
 import { CompareSourceComponent } from '../../../components/compare/compare-source/compare-source.component';
 import { CompareTemplatesComponent } from '../../../components/compare/compare-templates/compare-templates.component';
+import { TopicDraftRequest } from '../../../components/compare/compare-templates/topic-ia/topic-ia.component';
 import { CompareToolsComponent } from '../../../components/compare/compare-tools/compare-tools.component';
 import { EditNodeComponent } from '../../../components/edit-node/edit-node.component';
 
@@ -19,6 +20,7 @@ import { HtmlNormalizationService, htmlProcessingResult } from '../../../service
 import { ProjectCacheService } from '../../../services/project-cache.service';
 import { ProjectStateService } from '../../../services/project-state.service';
 import { StyleCardService } from '../../../services/style-card.service';
+import { TopicPageGeneratorService } from '../../../services/topic-page-generator.service';
 import { CompareService } from './compare-versions.service';
 
 import { environment } from '../../../../environments/environment';
@@ -45,6 +47,8 @@ export class CompareComponent {
   private projectState = inject(ProjectStateService);
   private readonly projectCache = inject(ProjectCacheService);
   private readonly htmlNormalization = inject(HtmlNormalizationService);
+  private readonly topicPageGenerator = inject(TopicPageGeneratorService);
+  protected readonly applyingTopicDraft = signal(false);
   private readonly messageService = inject(MessageService);
   private readonly translate = inject(TranslateService);
   public compareService = inject(CompareService);
@@ -89,14 +93,48 @@ export class CompareComponent {
     this.compareService.modifiedHtml.set(event.afterContent);
   }
 
-  async onGeneratedTopicHtml(html: string): Promise<void> {
-    const path = this.compareService.selectedPage();
+  async onGeneratedTopicHtml({ path, html, counterpart }: TopicDraftRequest): Promise<void> {
     const before = this.compareService.originalHtml();
     const currentAfter = this.compareService.modifiedHtml() ?? before;
-    if (!path || !before || !currentAfter) return;
+    if (this.applyingTopicDraft() || path !== this.compareService.selectedPage() || !before || !currentAfter) return;
 
+    this.applyingTopicDraft.set(true);
+    try {
+      const [generatedAfter, paired] = await Promise.all([this.normalizeTopicDraft(html, currentAfter), counterpart ? this.preparePairedTopicDraft(counterpart) : Promise.resolve(null)]);
+      if (path !== this.compareService.selectedPage() || before !== this.compareService.originalHtml() || currentAfter !== (this.compareService.modifiedHtml() ?? before)) return;
+
+      if (paired && counterpart) {
+        this.projectCache.updatePageEdit(counterpart.path, paired.before, paired.current, paired.before, paired.generated);
+      }
+      this.projectCache.updatePageEdit(path, before, currentAfter, before, generatedAfter);
+      this.compareService.modifiedHtml.set(generatedAfter);
+      this.compareService.selectedView.set('diff');
+      this.messageService.add({
+        severity: 'success',
+        summary: this.translate.instant('editPages.templates.topicIa.generatedSummary'),
+        detail: this.translate.instant(paired ? 'editPages.templates.topicIa.generatedPairedDetail' : 'editPages.templates.topicIa.generatedDetail'),
+        life: 5000,
+      });
+    } catch {
+      this.messageService.add({ severity: 'error', summary: this.translate.instant('editPages.templates.topicIa.pairedDraftFailed') });
+    } finally {
+      this.applyingTopicDraft.set(false);
+    }
+  }
+
+  private async preparePairedTopicDraft({ path, plan, introduction }: NonNullable<TopicDraftRequest['counterpart']>) {
+    const cached = this.projectCache.getPageEdit(path);
+    const source = cached?.originalHtml ?? (await this.htmlNormalization.normalizeHTML(plan.rootUrl, 'url'));
+    if (!source?.html) throw new Error('Missing counterpart page source');
+    const before: htmlProcessingResult = cached?.originalHtml ?? { ...source, version: 'live' };
+    const current = cached?.modifiedHtml ?? before;
+    const html = this.topicPageGenerator.generate(current.html, plan, introduction);
+    return { before, current, generated: await this.normalizeTopicDraft(html, current) };
+  }
+
+  private async normalizeTopicDraft(html: string, currentAfter: htmlProcessingResult): Promise<htmlProcessingResult> {
     const normalized = await this.htmlNormalization.normalizeHTML(html, 'string');
-    const generatedAfter: htmlProcessingResult = {
+    return {
       ...currentAfter,
       ...normalized,
       html: normalized?.html ?? (await this.htmlNormalization.formatHtml(html)),
@@ -104,16 +142,6 @@ export class CompareComponent {
       version: currentAfter.version,
       edited: true,
     };
-    this.projectCache.updatePageEdit(path, before, currentAfter, before, generatedAfter);
-    this.compareService.originalHtml.set(before);
-    this.compareService.modifiedHtml.set(generatedAfter);
-    this.compareService.selectedView.set('diff');
-    this.messageService.add({
-      severity: 'success',
-      summary: this.translate.instant('editPages.templates.topicIa.generatedSummary'),
-      detail: this.translate.instant('editPages.templates.topicIa.generatedDetail'),
-      life: 5000,
-    });
   }
 
   onHasChanges(event: boolean): void {

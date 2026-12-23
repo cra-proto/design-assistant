@@ -221,6 +221,8 @@ export interface TopicPagePlanItem {
   missingFromIa?: boolean;
   dropdownOptionCount?: number;
   httpStatus?: number;
+  alternateLanguageUrl?: string;
+  finalUrl?: string;
 }
 
 export interface TopicPagePlanSection {
@@ -235,6 +237,8 @@ export interface TopicPageDetectedNode {
   originalParent?: string;
   dropdownOptionCount?: number;
   httpStatus?: number;
+  alternateLanguageUrl?: string;
+  finalUrl?: string;
   children: TopicPageDetectedNode[];
 }
 
@@ -305,7 +309,7 @@ export interface TreeNodeData {
   };
   // Persisted template-planning workflows shared by both languages
   templatePlans?: {
-    topic?: TopicPagePlan;
+    topic?: TopicPagePlan | Partial<Record<'en' | 'fr', TopicPagePlan>>;
   };
   // Approval tracking
   approved?: ApprovalData;

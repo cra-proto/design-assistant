@@ -144,6 +144,7 @@ export class TopicPageGeneratorService {
 
   private featuresHtml(items: TopicPagePlanItem[], language: 'en' | 'fr', source: Document, inlineSocial: boolean, baseUrl: string): string {
     if (!items.length) return '';
+    const heading = language === 'fr' ? 'En vedette' : items.length === 1 ? 'Featured' : 'Features';
     const imageByUrl = this.featureImageMap(source, baseUrl);
     if (items.length === 1) {
       const socialColumn = inlineSocial ? this.socialFeatureColumn(language) : '<div class="col-lg-4 col-sm-6"></div>';
@@ -151,7 +152,7 @@ export class TopicPageGeneratorService {
         '<div class="container">',
         '  <div class="row">',
         '    <section class="gc-features col-lg-8">',
-        `      <h2 class="h3">${language === 'fr' ? 'En vedette' : 'Featured'}</h2>`,
+        `      <h2 class="h3">${heading}</h2>`,
         '      <div class="row">',
         this.indent(this.singleFeatureItem(items[0], imageByUrl), 8),
         '      </div>',
@@ -169,7 +170,7 @@ export class TopicPageGeneratorService {
         '<div class="container mrgn-tp-xl">',
         '  <div class="row">',
         '    <section class="gc-features col-lg-8">',
-        `      <h2 class="h3">${language === 'fr' ? 'En vedette' : 'Featured'}</h2>`,
+        `      <h2 class="h3">${heading}</h2>`,
         '      <div class="wb-eqht row">',
         this.indent(cards, 8),
         '      </div>',
@@ -184,7 +185,7 @@ export class TopicPageGeneratorService {
     return [
       '<div class="container mrgn-tp-xl">',
       '  <section class="gc-features">',
-      `    <h2 class="h3">${language === 'fr' ? 'En vedette' : 'Featured'}</h2>`,
+      `    <h2 class="h3">${heading}</h2>`,
       '    <div class="wb-eqht row">',
       this.indent(cards, 6),
       '    </div>',
@@ -194,7 +195,7 @@ export class TopicPageGeneratorService {
   }
 
   private listItem(item: TopicPagePlanItem): string {
-    return `<li><a href="${this.escapeAttribute(item.url || '#')}">${this.escapeHtml(this.navigationLabel(item.label))}</a></li>`;
+    return `<li><a href="${this.escapeAttribute(this.outputUrl(item))}">${this.escapeHtml(this.navigationLabel(item.label))}</a></li>`;
   }
 
   private doormatItem(item: TopicPagePlanItem, fieldflowByUrl: Map<string, string>): string {
@@ -206,7 +207,7 @@ export class TopicPageGeneratorService {
       : `<p ${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE}">${descriptionContent}</p>`;
     return [
       '<div class="col-lg-4 col-md-6">',
-      `  <h3><a href="${this.escapeAttribute(item.url || '#')}">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
+      `  <h3><a href="${this.escapeAttribute(this.outputUrl(item))}">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
       `  ${descriptionHtml}`,
       '</div>',
     ].join('\n');
@@ -234,7 +235,7 @@ export class TopicPageGeneratorService {
       `<div class="${columnClass}">`,
       '  <div class="well well-sm eqht-trgt">',
       `    ${this.featureImageHtml(item, imageByUrl, false)}`,
-      `    <h3><a href="${this.escapeAttribute(item.url || '#')}" class="stretched-link">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
+      `    <h3><a href="${this.escapeAttribute(this.outputUrl(item))}" class="stretched-link">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
       `    ${this.featureDescriptionHtml(item)}`,
       '  </div>',
       '</div>',
@@ -247,7 +248,7 @@ export class TopicPageGeneratorService {
       `  ${this.featureImageHtml(item, imageByUrl, true)}`,
       '</div>',
       '<div class="col-sm-6">',
-      `  <h3><a href="${this.escapeAttribute(item.url || '#')}" class="stretched-link">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
+      `  <h3><a href="${this.escapeAttribute(this.outputUrl(item))}" class="stretched-link">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
       `  ${this.featureDescriptionHtml(item)}`,
       '</div>',
     ].join('\n');
@@ -259,6 +260,10 @@ export class TopicPageGeneratorService {
     return `<p ${MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE}="${MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE}">${this.escapeHtml(
       this.translate.instant(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY),
     )}</p>`;
+  }
+
+  private outputUrl(item: TopicPagePlanItem): string {
+    return item.finalUrl || item.url || '#';
   }
 
   private featureImageHtml(item: TopicPagePlanItem, imageByUrl: Map<string, TopicPageImage>, thumbnail: boolean): string {
