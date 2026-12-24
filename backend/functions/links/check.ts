@@ -1,9 +1,11 @@
 import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { CrawlJob, db, enqueue, isCraPath, isExcluded, LINKS, ORIGIN, PAGES, pagePk, PageStatus, scanAll } from './shared';
+import { CrawlJob, db, enqueue, isCraPath, isExcluded, LINKS, normalizePath, ORIGIN, PAGES, pagePk, PageStatus, scanAll } from './shared';
+import noindexList from './noindex-pages.json';
 
 const MAX_CHECK_JOBS = Number(process.env.MAX_CHECK_JOBS ?? 500);
 const RECHECK_DAYS = Number(process.env.RECHECK_DAYS ?? 30);
 const RECHECK: PageStatus[] = ['unpublished', 'notFound', 'redirected', 'unexpected'];
+const NOINDEX = new Set((noindexList as { url: string }[]).map((p) => normalizePath(p.url)).filter(Boolean));
 
 /**
  * Weekly: queues CRA link targets missing from the pages table, and rechecks problem pages that still have referrers.
@@ -32,6 +34,7 @@ export const handler = async () => {
   const newTargets: CrawlJob[] = [];
   const rechecks: { job: CrawlJob; lastChecked: string }[] = [];
   for (const [path, from] of referrers) {
+    if (NOINDEX.has(path)) continue; 
     const page = pages.get(path);
     const job: CrawlJob = { loc: `${ORIGIN}${path}.html`, lastmod: '', source: 'check', referrerCount: from.size };
     if (!page) newTargets.push(job);

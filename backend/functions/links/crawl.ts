@@ -161,7 +161,7 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
   await db.send(
     new PutCommand({
       TableName: PAGES,
-      Item: { pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: new Date().toISOString(), status: 'published', noindex, crawlVersion: CRAWL_VERSION },
+      Item: { pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: new Date().toISOString(), status: 'published', source, noindex, crawlVersion: CRAWL_VERSION },
     }),
   );
 }
