@@ -1,0 +1,66 @@
+import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { CrawlJob, db, enqueue, isCraPath, isExcluded, LINKS, ORIGIN, PAGES, pagePk, PageStatus, scanAll } from './shared';
+
+const MAX_CHECK_JOBS = Number(process.env.MAX_CHECK_JOBS ?? 500);
+const RECHECK_DAYS = Number(process.env.RECHECK_DAYS ?? 30);
+const RECHECK: PageStatus[] = ['unpublished', 'notFound', 'redirected', 'unexpected'];
+
+/**
+ * Weekly: queues CRA link targets missing from the pages table, and rechecks problem pages that still have referrers.
+ * Noindex-list pages are skipped since sync.ts already handles them.
+ */
+export const handler = async () => {
+  // Distinct referring pages per CRA target
+  const referrers = new Map<string, Set<string>>();
+  for (const { fromPath, toPath } of await scanAll({ TableName: LINKS, ProjectionExpression: 'fromPath, toPath' })) {
+    if (!isCraPath(toPath) || isExcluded(toPath)) continue;
+    if (!referrers.has(toPath)) referrers.set(toPath, new Set());
+    referrers.get(toPath)!.add(fromPath);
+  }
+
+  const pages = new Map(
+    (
+      await scanAll({
+        TableName: PAGES,
+        ProjectionExpression: '#p, #s, #src, lastChecked, referrerCount',
+        ExpressionAttributeNames: { '#p': 'path', '#s': 'status', '#src': 'source' },
+      })
+    ).map((p) => [p.path as string, p]),
+  );
+
+  const cutoff = new Date(Date.now() - RECHECK_DAYS * 86_400_000).toISOString();
+  const newTargets: CrawlJob[] = [];
+  const rechecks: { job: CrawlJob; lastChecked: string }[] = [];
+  for (const [path, from] of referrers) {
+    const page = pages.get(path);
+    const job: CrawlJob = { loc: `${ORIGIN}${path}.html`, lastmod: '', source: 'check', referrerCount: from.size };
+    if (!page) newTargets.push(job);
+    else if (RECHECK.includes(page.status) && page.source !== 'noindex' && (page.lastChecked ?? '') < cutoff) {
+      rechecks.push({ job, lastChecked: page.lastChecked ?? '' });
+    }
+  }
+
+  // New targets first, then the longest since checked
+  const jobs = [...newTargets, ...rechecks.sort((a, b) => a.lastChecked.localeCompare(b.lastChecked)).map((r) => r.job)].slice(0, MAX_CHECK_JOBS);
+  const queued = new Set(jobs.map((j) => j.loc));
+
+  // Keep counts current for checked pages that aren't being refetched, so the report stays accurate
+  let countsUpdated = 0;
+  for (const page of pages.values()) {
+    if (!page.lastChecked || !RECHECK.includes(page.status) || queued.has(`${ORIGIN}${page.path}.html`)) continue;
+    const count = referrers.get(page.path)?.size ?? 0;
+    if (count === page.referrerCount) continue;
+    await db.send(
+      new UpdateCommand({
+        TableName: PAGES,
+        Key: { pk: pagePk(page.path), path: page.path },
+        UpdateExpression: 'SET referrerCount = :r',
+        ExpressionAttributeValues: { ':r': count },
+      }),
+    );
+    countsUpdated++;
+  }
+
+  await enqueue(jobs);
+  return { targets: referrers.size, newTargets: newTargets.length, rechecks: rechecks.length, queued: jobs.length, countsUpdated };
+};

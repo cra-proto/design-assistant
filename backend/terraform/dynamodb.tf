@@ -121,6 +121,21 @@ resource "aws_dynamodb_table" "pages" {
     projection_type = "ALL"
   }
 
+  attribute {
+    name = "problemPk"
+    type = "S"
+  }
+  attribute {
+    name = "referrerCount"
+    type = "N"
+  }
+  global_secondary_index {
+    name            = "problems"
+    hash_key        = "problemPk"
+    range_key       = "referrerCount"
+    projection_type = "ALL"
+  }
+
   # Keeps the unpublishedAt history, which can't be rebuilt by recrawling
   point_in_time_recovery {
     enabled = true

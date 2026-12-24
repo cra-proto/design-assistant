@@ -6,7 +6,7 @@ const PAGE_NAMES = { '#p': 'path', '#s': 'status' };
 const PAGE_SIZE = 2000; // fxn url is limited to 6MB so make sure this falls under the limit
 const LINK_KINDS: LinkKind[] = ['main', 'breadcrumb'];
 
-export type TargetState = 'published' | 'unpublished' | 'notFound' | 'notInSitemap';
+export type TargetState = 'published' | 'unpublished' | 'notFound' | 'redirected' | 'unexpected' | 'notInSitemap';
 
 export interface LinkCounts {
   path: string;
@@ -125,7 +125,7 @@ export async function getPairs(paths: string[]): Promise<Map<string, PairInfo>> 
   return new Map(unique.map((path) => [path, { path, oppPath: (found.get(path)?.pairPath as string | undefined) ?? null, indexed: found.has(path) }]));
 }
 
-const toPageItem = ({ pairPath, unpublishedPk, ...rest }: Record<string, any>) => ({ ...rest, oppPath: pairPath });
+const toPageItem = ({ pairPath, unpublishedPk, problemPk, ...rest }: Record<string, any>) => ({ ...rest, oppPath: pairPath });
 
 const toPageItems = (page: Paged<Record<string, any>>) => ({ ...page, items: page.items.map(toPageItem) });
 
@@ -149,6 +149,20 @@ export async function getUnpublished(cursor?: string) {
       IndexName: 'unpublished',
       KeyConditionExpression: 'unpublishedPk = :g',
       ExpressionAttributeValues: { ':g': 'UNPUBLISHED' },
+    },
+    cursor,
+  ));
+}
+
+/** Checked link targets (notFound, redirected, unexpected), most referrers first. Uses the sparse `problems` GSI. */
+export async function getProblems(cursor?: string) {
+  return toPageItems(await queryPage(
+    {
+      TableName: PAGES,
+      IndexName: 'problems',
+      KeyConditionExpression: 'problemPk = :g',
+      ExpressionAttributeValues: { ':g': 'PROBLEM' },
+      ScanIndexForward: false,
     },
     cursor,
   ));
@@ -194,7 +208,7 @@ export async function getReferrers(path: string, kinds: LinkKind[] = ['main'], c
   };
 }
 
-/** Outgoing links for a given path. Tagged with target state: `published`, `unpublished`, `notInSitemap` */
+/** Outgoing links for a given path. Tagged with target state: `published`, `unpublished`, `notFound`, `redirected`, `unexpected`, `notInSitemap` */
 export async function getOutgoing(path: string, cursor?: string): Promise<Paged<OutgoingLink>> {
   const page = await queryPage(
     { TableName: LINKS, KeyConditionExpression: 'fromPath = :f', ExpressionAttributeValues: { ':f': path } },
@@ -326,6 +340,7 @@ export async function getPageTasks(path: string): Promise<PageTask[]> {
 * GET ?lookup=referrers&kinds=main|breadcrumb&path=/en/...
 * GET ?lookup=pair|children|outgoing&path=/en/...
 * GET ?lookup=unpublished
+* GET ?lookup=problems
 * GET ?lookup=counts&path=/en/...   (counts only)
 * POST {"paths": [...]} (up to MAX_BATCH) -> counts for each path
 * GET ?lookup=tasks
@@ -334,7 +349,7 @@ export async function getPageTasks(path: string): Promise<PageTask[]> {
 * POST {"lookup": "pageTasks", "paths": [...]} -> tasks for each path
 ******************************************************************/
 
-const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'tasks', 'taskPages', 'pageTasks'] as const;
+const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'problems', 'tasks', 'taskPages', 'pageTasks'] as const;
 type Lookup = (typeof LOOKUPS)[number];
 const MAX_BATCH = 100;
 
@@ -409,6 +424,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
 
   try {
     if (type === 'unpublished') return json(200, await getUnpublished(cursor));
+    if (type === 'problems') return json(200, await getProblems(cursor));
     if (type === 'tasks') return json(200, await getTasks(cursor));
     if (type === 'taskPages') {
     if (!taskId || !/^\d+$/.test(taskId)) return json(400, { error: 'taskId must be a number' });

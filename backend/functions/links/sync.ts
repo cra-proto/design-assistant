@@ -1,11 +1,8 @@
-import { SendMessageBatchCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { XMLParser } from 'fast-xml-parser';
-import { batchWrite, CRAWL_VERSION, CrawlJob, db, isExcluded, LINKS, normalizePath, outgoingKeys, PAGES, pagePk, PageSource, PageStatus } from './shared';
+import { batchWrite, CRAWL_VERSION, CrawlJob, db, enqueue, isExcluded, LINKS, normalizePath, outgoingKeys, PAGES, pagePk, PageSource, PageStatus, scanAll } from './shared';
 import noindexList from './noindex-pages.json';
 
-const sqs = new SQSClient({});
-const QUEUE_URL = process.env.QUEUE_URL!;
 const SITEMAP_URLS = (process.env.SITEMAP_URLS ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 // Abort instead of mass-unpublishing if wonky sitemap would remove more than this ratio of pages
 const MAX_UNPUBLISH_RATIO = Number(process.env.MAX_UNPUBLISH_RATIO ?? 0.1);
@@ -32,21 +29,11 @@ async function readSitemap(url: string): Promise<CrawlJob[]> {
 }
 
 async function scanPages(): Promise<PageRow[]> {
-  const rows: PageRow[] = [];
-  let key: Record<string, any> | undefined;
-  do {
-    const res = await db.send(
-      new ScanCommand({
-        TableName: PAGES,
-        ProjectionExpression: '#p, lastmod, #s, crawlVersion, #src, pairPath',
-        ExpressionAttributeNames: { '#p': 'path', '#s': 'status', '#src': 'source' },
-        ExclusiveStartKey: key,
-      }),
-    );
-    rows.push(...((res.Items ?? []) as PageRow[]));
-    key = res.LastEvaluatedKey;
-  } while (key);
-  return rows;
+  return (await scanAll({
+    TableName: PAGES,
+    ProjectionExpression: '#p, lastmod, #s, crawlVersion, #src, pairPath',
+    ExpressionAttributeNames: { '#p': 'path', '#s': 'status', '#src': 'source' },
+  })) as PageRow[];
 }
 
 /** Deletes the page's outgoing links first, so a partial removal can be retried on the next run */
@@ -65,18 +52,6 @@ async function unpublish(path: string): Promise<void> {
       ExpressionAttributeValues: { ':u': 'unpublished', ':now': new Date().toISOString(), ':g': 'UNPUBLISHED' },
     }),
   );
-}
-
-async function enqueue(jobs: CrawlJob[]): Promise<void> {
-  for (let i = 0; i < jobs.length; i += 10) {
-    const res = await sqs.send(
-      new SendMessageBatchCommand({
-        QueueUrl: QUEUE_URL,
-        Entries: jobs.slice(i, i + 10).map((job, n) => ({ Id: String(n), MessageBody: JSON.stringify(job) })),
-      }),
-    );
-    if (res.Failed?.length) throw new Error(`Failed to enqueue ${res.Failed.length} messages`);
-  }
 }
 
 export const handler = async () => {
@@ -109,7 +84,7 @@ export const handler = async () => {
   // Noindex pages are only re-queued when they change, so dead links (notFound) aren't refetched every night
   const noindexPriority = (path: string, entry: CrawlJob): number => {
     const page = known.get(path);
-    const changed = !page || page.status === 'unpublished' || page.lastmod !== entry.lastmod || page.crawlVersion !== CRAWL_VERSION && !(page.crawlVersion === 2 && page.pairPath);
+    const changed = !page || (page.status !== 'published' && page.status !== 'notFound') || page.lastmod !== entry.lastmod || page.crawlVersion !== CRAWL_VERSION && !(page.crawlVersion === 2 && page.pairPath);
     return changed ? 2 : 0;
   };
 

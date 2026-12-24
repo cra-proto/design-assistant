@@ -1,5 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { BatchWriteCommand, DynamoDBDocumentClient, QueryCommand, QueryCommandInput } from '@aws-sdk/lib-dynamodb';
+import { BatchWriteCommand, DynamoDBDocumentClient, QueryCommand, QueryCommandInput, ScanCommand, ScanCommandInput } from '@aws-sdk/lib-dynamodb';
+import { SendMessageBatchCommand, SQSClient } from '@aws-sdk/client-sqs';
 
 export const db = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },
@@ -14,13 +15,14 @@ export const TASKS = process.env.TASKS_TABLE!;
 export const ORIGIN = 'https://www.canada.ca';
 
 export type LinkKind = 'main' | 'breadcrumb';
-export type PageStatus = 'published' | 'unpublished' | 'notFound';
-export type PageSource = 'sitemap' | 'noindex';
+export type PageStatus = 'published' | 'unpublished' | 'notFound' | 'redirected' | 'unexpected';
+export type PageSource = 'sitemap' | 'noindex' | 'check';
 
 export interface CrawlJob {
   loc: string; // sitemap URL, including .html
   lastmod: string;
   source?: PageSource; // missing = sitemap
+  referrerCount?: number; // check jobs only
 }
 
 export interface LinkTarget {
@@ -32,6 +34,11 @@ export interface LinkTarget {
 /** Internal test and training sections that should never be crawled */
 export const EXCLUDED_SECTIONS = ['/dev-tax-training-do-not-publish', '/dev-impot-formation-do-not-publish', '/web-services-test', '/test-services-web'];
 export const isExcluded = (path: string) => EXCLUDED_SECTIONS.some((section) => path.toLowerCase().includes(section));
+
+/** CRA-only pages for tracking outgoing links that aren't in the sitemap or noindex list (most likely notFound or redirected) */
+export const CRA_PATHS = ['/en/revenue-agency', '/fr/agence-revenu', '/en/services/taxes', '/fr/services/impots'];
+export const isCraPath = (path: string) => CRA_PATHS.some((p) => path.toLowerCase() === p || path.toLowerCase().startsWith(`${p}/`));
+
 
 /**
  * Converts URL (absolute or relative) to a normalized path (no host, query, hash, .html or trailing slash)
@@ -57,7 +64,7 @@ export function parseLink(href: string, base: string = ORIGIN): { path: string; 
   return { path, hash: url.hash.slice(1) || undefined, query: url.search.slice(1) || undefined };
 }
 
-
+/** Gets the language of a link */
 export const langOf = (path: string): string => path.split('/')[1] ?? '';
 
 /** Partition key for the pages table: lang#department, e.g. en#revenue-agency */
@@ -66,6 +73,7 @@ export function pagePk(path: string): string {
   return `${lang}#${dept}`;
 }
 
+/** Query all records */
 export async function queryAll(input: QueryCommandInput): Promise<Record<string, any>[]> {
   const items: Record<string, any>[] = [];
   let key: Record<string, any> | undefined;
@@ -75,6 +83,32 @@ export async function queryAll(input: QueryCommandInput): Promise<Record<string,
     key = response.LastEvaluatedKey;
   } while (key);
   return items;
+}
+
+/** Scan all records */
+export async function scanAll(input: ScanCommandInput): Promise<Record<string, any>[]> {
+  const items: Record<string, any>[] = [];
+  let key: Record<string, any> | undefined;
+  do {
+    const res = await db.send(new ScanCommand({ ...input, ExclusiveStartKey: key }));
+    items.push(...(res.Items ?? []));
+    key = res.LastEvaluatedKey;
+  } while (key);
+  return items;
+}
+
+/** Queue jobs */
+const sqs = new SQSClient({});
+export async function enqueue(jobs: CrawlJob[]): Promise<void> {
+  for (let i = 0; i < jobs.length; i += 10) {
+    const res = await sqs.send(
+      new SendMessageBatchCommand({
+        QueueUrl: process.env.QUEUE_URL!,
+        Entries: jobs.slice(i, i + 10).map((job, n) => ({ Id: String(n), MessageBody: JSON.stringify(job) })),
+      }),
+    );
+    if (res.Failed?.length) throw new Error(`Failed to enqueue ${res.Failed.length} messages`);
+  }
 }
 
 /** Keys (fromPath, kindTo) of every outgoing link for a given from path. Kind will be either `main` or `breadcrumb` */

@@ -1,7 +1,7 @@
-import { PutCommand } from '@aws-sdk/lib-dynamodb';
+import { PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import * as cheerio from 'cheerio';
-import { batchWrite, CRAWL_VERSION, CrawlJob, db, langOf, LinkKind, LINKS, LinkTarget, normalizePath, outgoingEdges, PAGES, pagePk, parseLink } from './shared';
+import { batchWrite, CRAWL_VERSION, CrawlJob, db, langOf, LinkKind, LINKS, LinkTarget, normalizePath, outgoingEdges, PAGES, PageStatus, pagePk, parseLink } from './shared';
 
 const MAX_TEXT_LENGTH = 200;
 const MAX_LINKS_PER_EDGE = 20;
@@ -75,12 +75,33 @@ const sameEdge = (old: Record<string, any>, edge: Edge) => {
 
 const sameTexts = (a: string[], b: string[]) => a.length === b.length && a.every((t, i) => t === b[i]);
 
-async function crawl({ loc, lastmod, source = 'sitemap' }: CrawlJob): Promise<void> {
+/** Classifies a link target that isn't in the sitemap or noindex list. Update (not Put) keeps unpublishedAt. */
+async function check(path: string, res: Response, notFound: boolean, referrerCount = 0): Promise<void> {
+  const finalPath = normalizePath(res.url);
+  const redirectTo = !notFound && res.redirected && finalPath !== path ? (finalPath ?? res.url) : undefined;
+  if (!notFound && !redirectTo && !res.ok) throw new Error(`${res.status} ${res.url}`); // retry, don't classify
+  const status: PageStatus = notFound ? 'notFound' : redirectTo ? 'redirected' : 'unexpected';
+  await db.send(
+    new UpdateCommand({
+      TableName: PAGES,
+      Key: { pk: pagePk(path), path },
+      UpdateExpression: `SET #s = :s, lang = :lang, lastChecked = :now, referrerCount = :r, problemPk = :g${redirectTo ? ', redirectTo = :to' : ' REMOVE redirectTo'}`,
+      ExpressionAttributeNames: { '#s': 'status' },
+      ExpressionAttributeValues: {
+        ':s': status, ':lang': langOf(path), ':now': new Date().toISOString(), ':r': referrerCount, ':g': 'PROBLEM',
+        ...(redirectTo && { ':to': redirectTo }),
+      },
+    }),
+  );
+}
+
+async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJob): Promise<void> {
   const path = normalizePath(loc);
   if (!path) throw new Error(`Not a Canada.ca URL: ${loc}`);
 
   const res = await fetch(loc);
   const notFound = res.status === 404 || res.status === 410 || new URL(res.url).pathname.endsWith('/404.html');
+  if (source === 'check') return check(path, res, notFound, referrerCount);
   if (notFound && source === 'noindex') {
     await db.send(
       new PutCommand({
