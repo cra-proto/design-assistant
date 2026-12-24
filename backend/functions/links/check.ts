@@ -14,7 +14,9 @@ const NOINDEX = new Set((noindexList as { url: string }[]).map((p) => normalizeP
 export const handler = async () => {
   // Distinct referring pages per CRA target
   const referrers = new Map<string, Set<string>>();
-  for (const { fromPath, toPath } of await scanAll({ TableName: LINKS, ProjectionExpression: 'fromPath, toPath' })) {
+  const hasMainReferrer = new Set<string>();
+  for (const { fromPath, toPath, kindTo } of await scanAll({ TableName: LINKS, ProjectionExpression: 'fromPath, toPath, kindTo' })) {
+    if ((kindTo as string).startsWith('main#')) hasMainReferrer.add(toPath);
     if (!isCraPath(toPath) || isExcluded(toPath)) continue;
     if (!referrers.has(toPath)) referrers.set(toPath, new Set());
     referrers.get(toPath)!.add(fromPath);
@@ -24,7 +26,7 @@ export const handler = async () => {
     (
       await scanAll({
         TableName: PAGES,
-        ProjectionExpression: '#p, #s, #src, lastChecked, referrerCount',
+        ProjectionExpression: '#p, #s, #src, lastChecked, referrerCount, orphanPk',
         ExpressionAttributeNames: { '#p': 'path', '#s': 'status', '#src': 'source' },
       })
     ).map((p) => [p.path as string, p]),
@@ -46,6 +48,7 @@ export const handler = async () => {
   // New targets first, then the longest since checked
   const jobs = [...newTargets, ...rechecks.sort((a, b) => a.lastChecked.localeCompare(b.lastChecked)).map((r) => r.job)].slice(0, MAX_CHECK_JOBS);
   const queued = new Set(jobs.map((j) => j.loc));
+  await enqueue(jobs);
 
   // Keep counts current for checked pages that aren't being refetched, so the report stays accurate
   let countsUpdated = 0;
@@ -64,6 +67,21 @@ export const handler = async () => {
     countsUpdated++;
   }
 
-  await enqueue(jobs);
-  return { targets: referrers.size, newTargets: newTargets.length, rechecks: rechecks.length, queued: jobs.length, countsUpdated };
+   // Published pages with no <main> referrers
+  let orphansUpdated = 0;
+  for (const page of pages.values()) {
+    const orphan = page.status === 'published' && !hasMainReferrer.has(page.path);
+    if (orphan === !!page.orphanPk) continue;
+    await db.send(
+      new UpdateCommand({
+        TableName: PAGES,
+        Key: { pk: pagePk(page.path), path: page.path },
+        UpdateExpression: orphan ? 'SET orphanPk = :o' : 'REMOVE orphanPk',
+        ...(orphan && { ExpressionAttributeValues: { ':o': 'ORPHAN' } }),
+      }),
+    );
+    orphansUpdated++;
+  }
+
+  return { targets: referrers.size, newTargets: newTargets.length, rechecks: rechecks.length, queued: jobs.length, countsUpdated, orphansUpdated };
 };

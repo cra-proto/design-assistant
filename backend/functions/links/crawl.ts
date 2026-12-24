@@ -1,4 +1,4 @@
-import { PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import * as cheerio from 'cheerio';
 import { batchWrite, CRAWL_VERSION, CrawlJob, db, langOf, LinkKind, LINKS, LinkTarget, normalizePath, outgoingEdges, PAGES, PageStatus, pagePk, parseLink } from './shared';
@@ -156,12 +156,23 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
   ];
   await batchWrite(LINKS, requests);
 
+  // Keeps the orphan flag current when the page itself is recrawled (check.ts catches changes from other pages)
+  const referred = await db.send(
+    new QueryCommand({
+      TableName: LINKS,
+      IndexName: 'referrers',
+      KeyConditionExpression: 'toPath = :t AND begins_with(kindFrom, :k)',
+      ExpressionAttributeValues: { ':t': path, ':k': 'main#' },
+      Limit: 1,
+    }),
+  );
+
   // Written last: if anything above fails, lastmod isn't stored and the next sync re-queues the page.
   // A full Put also drops unpublishedAt/unpublishedPk when a page reappears.
   await db.send(
     new PutCommand({
       TableName: PAGES,
-      Item: { pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: new Date().toISOString(), status: 'published', source, noindex, crawlVersion: CRAWL_VERSION },
+      Item: { pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: new Date().toISOString(), status: 'published', source, noindex, crawlVersion: CRAWL_VERSION, orphanPk: referred.Items?.length ? undefined : 'ORPHAN' },
     }),
   );
 }

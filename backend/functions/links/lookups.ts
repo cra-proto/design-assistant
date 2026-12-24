@@ -125,7 +125,7 @@ export async function getPairs(paths: string[]): Promise<Map<string, PairInfo>> 
   return new Map(unique.map((path) => [path, { path, oppPath: (found.get(path)?.pairPath as string | undefined) ?? null, indexed: found.has(path) }]));
 }
 
-const toPageItem = ({ pairPath, unpublishedPk, problemPk, ...rest }: Record<string, any>) => ({ ...rest, oppPath: pairPath });
+const toPageItem = ({ pairPath, unpublishedPk, problemPk, orphanPk, ...rest }: Record<string, any>) => ({ ...rest, oppPath: pairPath });
 
 const toPageItems = (page: Paged<Record<string, any>>) => ({ ...page, items: page.items.map(toPageItem) });
 
@@ -163,6 +163,21 @@ export async function getProblems(cursor?: string) {
       KeyConditionExpression: 'problemPk = :g',
       ExpressionAttributeValues: { ':g': 'PROBLEM' },
       ScanIndexForward: false,
+    },
+    cursor,
+  ));
+}
+
+/** Published pages with no <main> referring links, by path. Uses the sparse `orphans` GSI. */
+export async function getOrphans(cursor?: string) {
+  return toPageItems(await queryPage(
+    {
+      TableName: PAGES,
+      IndexName: 'orphans',
+      KeyConditionExpression: 'orphanPk = :g',
+      FilterExpression: '#s = :pub', // unpublished pages keep the flag until the next check
+      ExpressionAttributeNames: { '#s': 'status' },
+      ExpressionAttributeValues: { ':g': 'ORPHAN', ':pub': 'published' },
     },
     cursor,
   ));
@@ -341,6 +356,7 @@ export async function getPageTasks(path: string): Promise<PageTask[]> {
 * GET ?lookup=pair|children|outgoing&path=/en/...
 * GET ?lookup=unpublished
 * GET ?lookup=problems
+* GET ?lookup=orphans
 * GET ?lookup=counts&path=/en/...   (counts only)
 * POST {"paths": [...]} (up to MAX_BATCH) -> counts for each path
 * GET ?lookup=tasks
@@ -349,7 +365,7 @@ export async function getPageTasks(path: string): Promise<PageTask[]> {
 * POST {"lookup": "pageTasks", "paths": [...]} -> tasks for each path
 ******************************************************************/
 
-const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'problems', 'tasks', 'taskPages', 'pageTasks'] as const;
+const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'problems', 'orphans', 'tasks', 'taskPages', 'pageTasks'] as const;
 type Lookup = (typeof LOOKUPS)[number];
 const MAX_BATCH = 100;
 
@@ -425,6 +441,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
   try {
     if (type === 'unpublished') return json(200, await getUnpublished(cursor));
     if (type === 'problems') return json(200, await getProblems(cursor));
+    if (type === 'orphans') return json(200, await getOrphans(cursor));
     if (type === 'tasks') return json(200, await getTasks(cursor));
     if (type === 'taskPages') {
     if (!taskId || !/^\d+$/.test(taskId)) return json(400, { error: 'taskId must be a number' });
