@@ -18,12 +18,16 @@ import { DoormatRewriteOrchestratorService } from './compare-problems/design-com
 import { getPromptTaskText } from '../../common/prompts/_prompt.util';
 
 import { AidaLinks } from '../../common/aidaLinks.config';
+import { generateUrl } from '../../utilities/html/link.util';
+import { hashString } from '../../utilities/html/hash.util';
+import { DoormatIssueData } from '../../common/data.model';
 
 import { PagePromptKey } from '../../common/prompts/_prompt.enum';
 
 import { PagePrompts } from '../../common/prompts/page.prompts';
 
 export type TargetTense = 'past' | 'present' | 'future';
+type StaleDoormatChoice = 'selected' | 'refresh';
 
 @Injectable({
   providedIn: 'root',
@@ -42,8 +46,24 @@ export class CompareAiService {
   private readonly doormatRewriteOrchestrator = inject(DoormatRewriteOrchestratorService);
 
   public readonly userDefinedPrompt = signal<string>('');
+  private readonly staleDoormatRequest = signal<{ path: string; canUseSelections: boolean; drafts: { path: string; html: string }[] } | null>(null);
+  public readonly staleDoormatWarning = this.staleDoormatRequest.asReadonly();
 
-  public async sendToAI() {
+  public dismissStaleDoormatWarning(): void {
+    this.staleDoormatRequest.set(null);
+  }
+
+  public async continueDoormatRewrite(choice: StaleDoormatChoice): Promise<void> {
+    const request = this.staleDoormatWarning();
+    this.dismissStaleDoormatWarning();
+    if (!request || request.path !== this.compareService.selectedPage() || this.compareService.selectedPrompt() !== 'Doormats'
+      || this.compareService.hasChanges() || (choice === 'selected' && !request.canUseSelections)) return;
+    const sameDrafts = request.drafts.every(({ path, html }) =>
+      (path === request.path ? this.compareService.modifiedHtml()?.html : this.projectCache.getPageEdit(path)?.modifiedHtml.html) === html);
+    await this.sendToAI(sameDrafts ? choice : undefined);
+  }
+
+  public async sendToAI(staleChoice?: StaleDoormatChoice) {
     //Snapshot of current before & after version
     const initialBefore = this.compareService.originalHtml();
     const initialAfter = this.compareService.modifiedHtml();
@@ -51,10 +71,16 @@ export class CompareAiService {
 
     //Set AI job cache
     const pagePath = this.compareService.selectedPage();
+    const previousStatus = this.projectCache.getAiJobStatus(pagePath);
+    if (!pagePath || previousStatus === 'pending' || this.staleDoormatWarning()) return;
+    const promptKey = this.compareService.selectedPrompt();
+    if (promptKey === 'Doormats' && this.projectCache.getPageEdit(pagePath)?.doormatReviewSourceHash) {
+      this.messageService.add({ severity: 'warn', summary: this.translate.instant('doormatRewrite.finishReview') });
+      return;
+    }
     this.projectCache.setAiJobStatus(pagePath, 'pending');
 
     //Build prompt
-    const promptKey = this.compareService.selectedPrompt();
     const selectedTense = this.compareService.selectedTense();
     const basePrompt = PagePrompts[PagePromptKey[promptKey]];
     const prompt =
@@ -76,12 +102,30 @@ export class CompareAiService {
       let fallbackCount = 0;
       let frozenDoormatIndexes: number[] = [];
       let unchangedDoormatIndexes: number[] = [];
+      let filledPairedPlaceholders = false;
+      let doormatReviewSourceHash: string | null = null;
       if (promptKey === 'AlertRewrite') {
         // Get response using alert recommendations
         ({ response, fallbackCount } = await this.generateAlertPromptResponse(pagePath, initialAfter));
       } else if (promptKey === 'Doormats') {
-        // Get response using doormat recommendations
-        ({ response, frozenDoormatIndexes, unchangedDoormatIndexes } = await this.generateDoormatPromptResponse(pagePath, initialAfter));
+        const paired = await this.generatePairedDoormatResponse(pagePath, initialAfter, staleChoice);
+        if (paired === undefined) {
+          this.restoreJobStatus(pagePath, previousStatus);
+          return;
+        }
+        if (paired) {
+          response = paired.response;
+          filledPairedPlaceholders = paired.placeholdersFilled;
+          doormatReviewSourceHash = paired.reviewSourceHash;
+        } else {
+          const single = await this.generateDoormatPromptResponse(pagePath, initialAfter, staleChoice);
+          if (!single) {
+            this.restoreJobStatus(pagePath, previousStatus);
+            return;
+          }
+          ({ response, frozenDoormatIndexes, unchangedDoormatIndexes } = single);
+          if (response !== initialAfter.html) doormatReviewSourceHash = hashString(initialAfter.html);
+        }
       } else {
         // Get response
         response = await this.openRouterService.getTextFromAI(prompt, JSON.stringify(initialAfter.html), this.compareService.selectedModel()); // note: this can take up to 5 min
@@ -94,7 +138,7 @@ export class CompareAiService {
 
       // Set cache with latest before version and AI response merged into after version
       const newAfter = { ...latestAfter, html: response, edited: true };
-      this.projectCache.updatePageEdit(pagePath, latestBefore, latestAfter, latestBefore, newAfter);
+      this.projectCache.updatePageEdit(pagePath, latestBefore, latestAfter, latestBefore, newAfter, doormatReviewSourceHash);
 
       const isEditActive = isActive(AidaLinks.ProjectEdit, this.router);
 
@@ -110,7 +154,9 @@ export class CompareAiService {
       this.messageService.add({
         severity: 'success',
         summary: this.translate.instant('aiJob.done.summary'),
-        detail: this.translate.instant('aiJob.done.detail', { page: this.getPageLabel(pagePath) }),
+        detail: filledPairedPlaceholders
+          ? this.translate.instant('doormatRewrite.pairedPlaceholdersFilled')
+          : this.translate.instant('aiJob.done.detail', { page: this.getPageLabel(pagePath) }),
         life: 5000,
       });
       this.setAdditionalMessages(fallbackCount, frozenDoormatIndexes, unchangedDoormatIndexes);
@@ -125,6 +171,32 @@ export class CompareAiService {
       });
       return;
     }
+  }
+
+  private restoreJobStatus(path: string, status: ReturnType<ProjectCacheService['getAiJobStatus']>): void {
+    if (status) this.projectCache.setAiJobStatus(path, status);
+    else this.projectCache.clearAiJobStatus(path);
+  }
+
+  private retainedDoormatSelections(
+    activePath: string,
+    drafts: { path: string; html: string; url?: string }[],
+    choice?: StaleDoormatChoice,
+  ): Map<string, DoormatIssueData[]> | null | undefined {
+    const reports = drafts.map((draft) => ({ ...draft, report: this.doormatAnalysis.getRetainedAnalysis(draft.html, draft.path) }));
+    if (choice === 'refresh' || reports.some(({ report }) => !report)) return undefined;
+    const current = reports.every(({ html, report }, index) => {
+      if (reports.length === 1) return report?.isCurrent;
+      return report?.analyzedHtmlHash === hashString(html)
+        && report.analyzedCounterpartHtmlHash === hashString(reports[1 - index].html);
+    });
+    if (current) return new Map(reports.map(({ path, report }) => [path, report!.issues]));
+
+    const selections = reports.map(({ path, html, url, report }) => [path, this.doormatAnalysis.getIssuesForSavedRewrite(html, report!, url)] as const);
+    const canUseSelections = selections.every(([, issues]) => issues !== null);
+    if (choice === 'selected' && canUseSelections) return new Map(selections.map(([path, issues]) => [path, issues!]));
+    this.staleDoormatRequest.set({ path: activePath, canUseSelections, drafts: drafts.map(({ path, html }) => ({ path, html })) });
+    return null;
   }
 
   /** Get page label for toast messages */
@@ -155,16 +227,90 @@ export class CompareAiService {
   }
 
   /** Adjust doormat rewrites using results of doormats recommendations prompt */
-  private async generateDoormatPromptResponse(pagePath: string, initialAfter: htmlProcessingResult): Promise<{ response: string; frozenDoormatIndexes: number[]; unchangedDoormatIndexes: number[] }> {
-    let report = this.doormatAnalysis.getRetainedAnalysis(initialAfter.html, pagePath);
-    if (!report?.isCurrent) {
-      await this.doormatAnalysis.analyze(initialAfter.html, pagePath, initialAfter.url, this.compareService.selectedModel(), true, initialAfter.version);
-      report = this.doormatAnalysis.getRetainedAnalysis(initialAfter.html, pagePath);
+  private async generatePairedDoormatResponse(
+    pagePath: string,
+    active: htmlProcessingResult,
+    staleChoice?: StaleDoormatChoice,
+  ): Promise<{ response: string; placeholdersFilled: boolean; reviewSourceHash: string | null } | null | undefined> {
+    const paths = this.projectState.getBothPaths(pagePath);
+    if (!paths?.en || !paths.fr || paths.en === paths.fr) return null;
+    const english = paths.en === pagePath;
+    if (!english && paths.fr !== pagePath) return null;
+    const otherPath = english ? paths.fr : paths.en;
+    const other = this.projectCache.getPageEdit(otherPath);
+    if (other?.doormatReviewSourceHash) {
+      this.messageService.add({ severity: 'warn', summary: this.translate.instant('doormatRewrite.finishPairedReview') });
+      return undefined;
     }
-    if (!report?.isCurrent) throw new Error('A current topic doormat issue report is required before rewriting.');
+    const enPlan = this.projectState.getTopicPagePlan(paths.en);
+    const frPlan = this.projectState.getTopicPagePlan(paths.fr);
+    if (!other?.modifiedHtml.html) return null;
+    if (this.projectCache.getAiJobStatus(otherPath) === 'pending') throw new Error('The paired draft already has an AI job in progress.');
+    const model = this.compareService.selectedModel();
+    const sources = { en: english ? active : other.modifiedHtml, fr: english ? other.modifiedHtml : active };
+    const plans = {
+      en: enPlan ?? { rootUrl: generateUrl(paths.en, 'live'), sections: [] },
+      fr: frPlan ?? { rootUrl: generateUrl(paths.fr, 'live'), sections: [] },
+    };
+    const previousOtherStatus = this.projectCache.getAiJobStatus(otherPath);
+    this.projectCache.setAiJobStatus(otherPath, 'pending');
+    try {
+      const placeholders = await this.doormatRewriteOrchestrator.generatePairedPlaceholders(
+        { html: sources.en.html, plan: plans.en }, { html: sources.fr.html, plan: plans.fr }, model,
+      );
+      const snapshot = (language: 'en' | 'fr', html: string) => ({
+        path: paths[language], html, url: sources[language].url ?? plans[language].rootUrl, version: sources[language].version,
+      });
+      let result = placeholders;
+      if (!placeholders) {
+        const drafts = { en: snapshot('en', sources.en.html), fr: snapshot('fr', sources.fr.html) };
+        const retained = this.retainedDoormatSelections(pagePath, [drafts.en, drafts.fr], staleChoice);
+        if (retained === null) return undefined;
+        const issues = retained
+          ? { en: retained.get(paths.en)!, fr: retained.get(paths.fr)! }
+          : await this.doormatAnalysis.analyzePairedDrafts(drafts, model, staleChoice === 'refresh');
+        result = await this.doormatRewriteOrchestrator.generatePairedRepairs({
+          en: { html: sources.en.html, plan: plans.en, issues: issues.en },
+          fr: { html: sources.fr.html, plan: plans.fr, issues: issues.fr },
+        }, model);
+      }
+      if (!result) return null;
+      const latestOther = this.projectCache.getPageEdit(otherPath);
+      const latestActive = this.projectCache.getPageEdit(pagePath);
+      if (!latestOther || latestOther.modifiedHtml.html !== other.modifiedHtml.html || (latestActive && latestActive.modifiedHtml.html !== active.html)) {
+        throw new Error('A paired draft changed during bilingual doormat processing.');
+      }
+      const otherHtml = english ? result.fr : result.en;
+      if (otherHtml !== other.modifiedHtml.html) {
+        this.projectCache.updatePageEdit(otherPath, other.originalHtml, other.modifiedHtml, other.originalHtml, { ...other.modifiedHtml, html: otherHtml, edited: true },
+          placeholders ? null : hashString(other.modifiedHtml.html));
+      }
+      if (result.unresolved) {
+        this.messageService.add({
+          severity: 'warn',
+          summary: this.translate.instant('doormatRewrite.pairedUnresolvedSummary'),
+          detail: this.translate.instant(placeholders ? 'doormatRewrite.pairedUnresolved' : 'doormatRewrite.pairedRepairUnresolved', { count: result.unresolved }),
+        });
+      }
+      const response = english ? result.en : result.fr;
+      return {
+        response,
+        placeholdersFilled: !!placeholders && !placeholders.unresolved,
+        reviewSourceHash: !placeholders && response !== active.html ? hashString(active.html) : null,
+      };
+    } finally {
+      this.restoreJobStatus(otherPath, previousOtherStatus);
+    }
+  }
+
+  private async generateDoormatPromptResponse(pagePath: string, initialAfter: htmlProcessingResult, staleChoice?: StaleDoormatChoice): Promise<{ response: string; frozenDoormatIndexes: number[]; unchangedDoormatIndexes: number[] } | null> {
+    const retained = this.retainedDoormatSelections(pagePath, [{ path: pagePath, html: initialAfter.html, url: initialAfter.url }], staleChoice);
+    if (retained === null) return null;
+    const issues = retained?.get(pagePath)
+      ?? await this.doormatAnalysis.analyze(initialAfter.html, pagePath, initialAfter.url, this.compareService.selectedModel(), true, initialAfter.version);
     const rewriteResult = await this.doormatRewriteOrchestrator.generateRecommendations({
       html: initialAfter.html,
-      issues: report.issues,
+      issues,
       preferredModel: this.compareService.selectedModel(),
       pageUrl: initialAfter.url,
       sourceVersion: initialAfter.version,

@@ -441,15 +441,18 @@ export class ProjectStateService {
   }
 
   public setDoormatIssuesReport(path: string, report: DoormatIssuesReport): boolean {
-    const match = this.findNodeAndLanguageByPath(path);
-    if (!match?.node.data) {
-      console.warn(`Unable to store doormat issues report: project page not found for path "${path}".`);
-      return false;
-    }
+    return this.setDoormatIssuesReports([{ path, report }]);
+  }
 
-    match.node.data.issueReports ??= {};
-    const languageReports = (match.node.data.issueReports[match.lang] ??= {});
-    languageReports.doormats = structuredClone(report);
+  public setDoormatIssuesReports(reports: { path: string; report: DoormatIssuesReport }[]): boolean {
+    const entries = reports.map(({ path, report }) => ({ match: this.findNodeAndLanguageByPath(path), report: structuredClone(report) }));
+    if (entries.some(({ match }) => !match?.node.data)) return false;
+    for (const { match, report } of entries) {
+      const data = match?.node.data;
+      if (!match || !data) return false;
+      data.issueReports ??= {};
+      (data.issueReports[match.lang] ??= {}).doormats = report;
+    }
     this.project.update((project) => ({
       ...project,
       projectData: [...project.projectData],
@@ -511,14 +514,23 @@ export class ProjectStateService {
   }
 
   public clearIssueReport(path: string, reportType: 'alerts' | 'doormats'): boolean {
-    const match = this.findNodeAndLanguageByPath(path);
-    const issueReports = match?.node.data?.issueReports;
-    const languageReports = issueReports?.[match?.lang ?? 'en'];
-    if (!match?.node.data || !issueReports || !languageReports?.[reportType]) return false;
+    return this.clearIssueReports([path], reportType);
+  }
 
-    delete languageReports[reportType];
-    if (!Object.keys(languageReports).length) delete issueReports[match.lang];
-    if (!Object.keys(issueReports).length) delete match.node.data.issueReports;
+  public clearIssueReports(paths: string[], reportType: 'alerts' | 'doormats'): boolean {
+    let cleared = false;
+    for (const path of paths) {
+      const match = this.findNodeAndLanguageByPath(path);
+      const data = match?.node.data;
+      const issueReports = data?.issueReports;
+      const languageReports = match && issueReports?.[match.lang];
+      if (!match || !data || !issueReports || !languageReports?.[reportType]) continue;
+      delete languageReports[reportType];
+      if (!Object.keys(languageReports).length) delete issueReports[match.lang];
+      if (!Object.keys(issueReports).length) delete data.issueReports;
+      cleared = true;
+    }
+    if (!cleared) return false;
     this.project.update((project) => ({
       ...project,
       projectData: [...project.projectData],

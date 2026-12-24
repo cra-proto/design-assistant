@@ -48,6 +48,8 @@ export class CompareRenderedComponent implements AfterViewInit, OnDestroy {
   public readonly beforeContent = input<htmlProcessingResult | undefined>();
   public readonly afterContent = input<htmlProcessingResult | undefined>();
   public readonly canUndo = input<boolean>(false);
+  public readonly canDiscardEdits = input(false);
+  public readonly discardEditsBusy = input(false);
   public readonly jobPending = input<boolean>(false);
 
   // Adjust inputs if one is undefined so we can render page with no changes
@@ -60,7 +62,9 @@ export class CompareRenderedComponent implements AfterViewInit, OnDestroy {
     afterContent: htmlProcessingResult;
   }>();
   public readonly hasChanges = output<boolean>();
+  public readonly reviewCompleted = output<{ beforeHtml: string; afterHtml: string }>();
   public readonly undoChanges = output<void>();
+  public readonly discardEdits = output<void>();
 
   // Get DOM elements from template
   public readonly liveContainer = viewChild<ElementRef>('liveContainer');
@@ -175,12 +179,16 @@ export class CompareRenderedComponent implements AfterViewInit, OnDestroy {
 
     this.shadowSelectionHandler = this.compareRenderedService.handleSelection(shadowRoot);
 
-    this.elements.set(this.compareRenderedService.getDataIdElements(shadowRoot));
-    if (this.elements().length > 0) {
-      this.focusOnIndex(this.currentIndex());
+    const elements = this.compareRenderedService.getDataIdElements(shadowRoot);
+    this.elements.set(elements);
+    const index = Math.max(0, Math.min(this.currentIndex(), elements.length - 1));
+    this.currentIndex.set(index);
+    if (elements.length > 0) {
+      this.focusOnIndex(index);
       this.hasChanges.emit(true);
     } else if (this.webSelectedView() === WebViewType.Diff) {
       this.hasChanges.emit(false);
+      this.reviewCompleted.emit({ beforeHtml: beforeContent.html, afterHtml: afterContent.html });
     }
     console.log(`Rendered changes for review: ${this.elements().length}`);
   }
@@ -210,8 +218,8 @@ export class CompareRenderedComponent implements AfterViewInit, OnDestroy {
 
   private focusOnIndex(index: number) {
     const shadowRoot = this.shadowDOM();
-    if (!shadowRoot) return;
     const el = this.elements()[index];
+    if (!shadowRoot || !el || el.getRootNode() !== shadowRoot) return;
     this.compareRenderedService.highlightElement(el);
     this.compareRenderedService.openParentDetails(el);
     this.compareRenderedService.closeAllDetailsExcept(shadowRoot, el);

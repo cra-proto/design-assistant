@@ -17,6 +17,7 @@ export interface PageEditState {
   originalHtml: htmlProcessingResult;
   modifiedHtml: htmlProcessingResult;
   undoStack: DiffUndoStack;
+  doormatReviewSourceHash?: string;
 }
 
 export type AiJobStatus = 'pending' | 'done' | 'error';
@@ -282,16 +283,45 @@ export class ProjectCacheService {
   }
 
   /** Uses a path to save page edits to the undo stack, signal, and session storage */
-  public updatePageEdit(path: string, previousBefore: htmlProcessingResult, previousAfter: htmlProcessingResult, newBefore: htmlProcessingResult, newAfter: htmlProcessingResult): void {
+  public updatePageEdit(
+    path: string,
+    previousBefore: htmlProcessingResult,
+    previousAfter: htmlProcessingResult,
+    newBefore: htmlProcessingResult,
+    newAfter: htmlProcessingResult,
+    doormatReviewSourceHash?: string | null,
+  ): void {
     const map = new Map(this.pageEdits());
     const existing = map.get(path);
     const undoStack = existing?.undoStack ?? new DiffUndoStack();
-    undoStack.push({ beforeContent: previousBefore, afterContent: previousAfter });
-    const pageEditState = { originalHtml: newBefore, modifiedHtml: newAfter, undoStack };
+    const previousReview = (existing ?? this.getPageEdit(path))?.doormatReviewSourceHash;
+    undoStack.push({ beforeContent: previousBefore, afterContent: previousAfter, doormatReviewSourceHash: previousReview });
+    const pageEditState: PageEditState = { originalHtml: newBefore, modifiedHtml: newAfter, undoStack };
+    if (newBefore.html !== newAfter.html) {
+      pageEditState.doormatReviewSourceHash = doormatReviewSourceHash === undefined ? previousReview : doormatReviewSourceHash ?? undefined;
+    }
     map.set(path, pageEditState);
     this.pageEdits.set(map);
     //Save to session storage
     this.setPageEditSession(path, pageEditState);
+  }
+
+  public discardPageEdit(path: string): void {
+    sessionStorage.removeItem(path);
+    const map = new Map(this.pageEdits());
+    map.delete(path);
+    this.pageEdits.set(map);
+  }
+
+  public completeDoormatReview(path: string, beforeHtml: string, afterHtml: string): void {
+    const state = this.getPageEdit(path);
+    if (!state?.doormatReviewSourceHash || state.originalHtml.html !== beforeHtml || state.modifiedHtml.html !== afterHtml) return;
+    const map = new Map(this.pageEdits());
+    const updated = { ...state, doormatReviewSourceHash: undefined };
+    // Do not hydrate the undo stack from the serialized session entry.
+    if (map.has(path)) map.set(path, updated);
+    this.setPageEditSession(path, updated);
+    this.pageEdits.set(map);
   }
 
   /** Undo page edits for a specific path */
@@ -300,7 +330,12 @@ export class ProjectCacheService {
     const existing = map.get(path);
     const snapshot = existing?.undoStack.pop();
     if (!existing || !snapshot) return undefined;
-    const pageEditState = { ...existing, originalHtml: snapshot.beforeContent, modifiedHtml: snapshot.afterContent };
+    const pageEditState = {
+      ...existing,
+      originalHtml: snapshot.beforeContent,
+      modifiedHtml: snapshot.afterContent,
+      doormatReviewSourceHash: snapshot.doormatReviewSourceHash,
+    };
     map.set(path, pageEditState);
     this.pageEdits.set(map);
     //Save to session storage

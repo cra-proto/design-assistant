@@ -1,11 +1,12 @@
 // Update all page dropdowns with thier valid versions (speeds up page switching)
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, ElementRef, inject, input, signal, viewChild } from '@angular/core';
 
 import { TranslatePipe } from '@ngx-translate/core';
 
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
 import { DrawerModule } from 'primeng/drawer';
 import { MessageModule } from 'primeng/message';
 
@@ -20,7 +21,7 @@ import { getHTMLReadability } from '../../../utilities/html/readability.util';
 
 @Component({
   selector: 'aida-compare-tools',
-  imports: [CommonModule, TranslatePipe, ButtonModule, DrawerModule, MessageModule, CompareAiOptionsComponent],
+  imports: [CommonModule, TranslatePipe, ButtonModule, DialogModule, DrawerModule, MessageModule, CompareAiOptionsComponent],
   templateUrl: './compare-tools.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -35,8 +36,10 @@ export class CompareToolsComponent {
   protected readonly readabilityChange = signal(0);
 
   public readonly jobPending = input<boolean>(false);
+  private readonly staleCancelButton = viewChild<ElementRef<HTMLButtonElement>>('staleCancelButton');
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.compareAiService.dismissStaleDoormatWarning());
     effect(() => {
       const originalHTML = this.compareService.originalHtml()?.html ?? '';
       const modifiedHTML = this.compareService.modifiedHtml()?.html ?? '';
@@ -50,6 +53,10 @@ export class CompareToolsComponent {
       this.readabilityAfter.set(after);
       this.readabilityChange.set(after - before);
     });
+  }
+
+  protected focusStaleCancel(): void {
+    this.staleCancelButton()?.nativeElement.focus();
   }
 
   protected toggleAiDrawer(): void {

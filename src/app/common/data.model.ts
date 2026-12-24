@@ -201,6 +201,8 @@ export interface DoormatIssuesReport {
   partialModelFallback?: boolean;
   failedModelSectionIndexes?: number[];
   analyzedHtmlHash: string;
+  analyzedCounterpartHtmlHash?: string;
+  analyzedDoormats?: { href: string; index: number; sectionIndex: number; sectionItemIndex: number }[];
   analyzedAt: string;
   model?: string;
   issues: DoormatIssueData[];

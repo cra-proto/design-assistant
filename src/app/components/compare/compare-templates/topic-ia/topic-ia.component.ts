@@ -757,12 +757,9 @@ export class TopicIaComponent {
   }
 
   private countMissingCounterparts(source: TreeNode<TopicIaNodeData>[], target: TreeNode<TopicIaNodeData>[]): number {
-    const targetIndex = this.buildCounterpartIndex(
-      this.flattenDetectedTree(target)
-        .map((node) => node.data)
-        .filter(isDefined),
-    );
-    return this.flattenDetectedTree(source).filter((node) => node.data && this.counterpartStatus(node.data, targetIndex) !== 'matched').length;
+    const sourceItems = this.flattenDetectedTree(source).map((node) => node.data).filter(isDefined);
+    const targetIndex = this.buildDetectedCounterpartIndex(sourceItems, target);
+    return sourceItems.filter((item) => this.counterpartStatus(item, targetIndex) !== 'matched').length;
   }
 
   private countRedirects(nodes: TreeNode<TopicIaNodeData>[]): number {
@@ -790,11 +787,8 @@ export class TopicIaComponent {
 
   private bilingualDisplayTree(result: TopicIaResult | null, counterpart: TopicIaResult | null): TreeNode<TopicIaNodeData>[] {
     if (!result) return [];
-    const targetIndex = this.buildCounterpartIndex(
-      this.flattenDetectedTree(counterpart?.tree ?? [])
-        .map((node) => node.data)
-        .filter(isDefined),
-    );
+    const sourceItems = this.flattenDetectedTree(result.tree).map((node) => node.data).filter(isDefined);
+    const targetIndex = this.buildDetectedCounterpartIndex(sourceItems, counterpart?.tree ?? []);
     const missingLanguage = getUrlLang(counterpart?.rootUrl ?? '') ?? undefined;
     const expandAll = this.crawlDiscrepancyCount() > 0;
     return result.tree.map((node) => this.cloneDetectedNode(node, 1, expandAll, targetIndex, missingLanguage));
@@ -896,6 +890,38 @@ export class TopicIaComponent {
     return index;
   }
 
+  private buildDetectedCounterpartIndex(source: TopicIaNodeData[], target: TreeNode<TopicIaNodeData>[]): CounterpartIndex {
+    const targetItems = this.flattenDetectedTree(target).map((node) => node.data).filter(isDefined);
+    const index = this.buildCounterpartIndex(targetItems);
+    const collectPublications = (items: TopicIaNodeData[]) => {
+      const publications = new Map<string, TopicIaNodeData[]>();
+      for (const item of items) {
+        const identity = this.brokenPublicationIdentity(item);
+        if (!identity) continue;
+        const samePublication = publications.get(identity) ?? [];
+        samePublication.push(item);
+        publications.set(identity, samePublication);
+      }
+      return publications;
+    };
+    const targetPublications = collectPublications(targetItems);
+    index.pairedBrokenPublications = new Set();
+    for (const [identity, items] of collectPublications(source)) {
+      const oppositeIdentity = identity.startsWith('en:') ? 'fr:' + identity.slice(3) : 'en:' + identity.slice(3);
+      if (items.length === 1 && targetPublications.get(oppositeIdentity)?.length === 1) {
+        index.pairedBrokenPublications.add(items[0]);
+      }
+    }
+    return index;
+  }
+
+  private brokenPublicationIdentity(item: TopicIaNodeData): string | undefined {
+    if (item.httpStatus !== 404 || !item.url) return undefined;
+    const match = /^https:\/\/(?:www\.)?canada\.ca\/(?:en\/revenue-agency\/services\/forms-publications|fr\/agence-revenu\/services\/formulaires-publications)\/publications\/([a-z]{1,4}\d{2,6})\.html(?:[?#].*)?$/i.exec(item.url);
+    const language = match && getUrlLang(item.url);
+    return language && match ? `${language}:${match[1].toLowerCase()}` : undefined;
+  }
+
   private addCounterpartToIndex(index: CounterpartIndex, item: BilingualLinkIdentity): void {
     for (const candidate of [item.url, item.finalUrl]) {
       const normalized = this.sectionExtractor.normalizeUrl(candidate ?? '');
@@ -909,6 +935,7 @@ export class TopicIaComponent {
     const aliases = [item.url, item.finalUrl].map((candidate) => this.sectionExtractor.normalizeUrl(candidate ?? '')).filter(Boolean);
     const alternate = this.sectionExtractor.normalizeUrl(item.alternateLanguageUrl ?? '');
     if ((alternate && counterpart.aliases.has(alternate)) || aliases.some((alias) => counterpart.alternateUrls.has(alias))) return 'matched';
+    if (counterpart.pairedBrokenPublications?.has(item)) return 'matched';
     return alternate || item.httpStatus !== undefined ? 'missing' : 'unpairable';
   }
 
@@ -951,6 +978,7 @@ interface BilingualLinkIdentity {
 }
 
 interface CounterpartIndex {
+  pairedBrokenPublications?: Set<BilingualLinkIdentity>;
   aliases: Set<string>;
   alternateUrls: Set<string>;
 }

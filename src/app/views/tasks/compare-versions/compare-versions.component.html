@@ -35,9 +35,13 @@
             [afterContent]="compareService.modifiedHtml()"
             [beforeContent]="compareService.originalHtml()"
             [canUndo]="canUndo"
+            [canDiscardEdits]="canDiscardEdits"
+            [discardEditsBusy]="discardEditsBusy"
+            (discardEdits)="confirmDiscardEdits()"
             [jobPending]="aiJobPending"
             (contentChanged)="onContentChanged($event)"
             (hasChanges)="onHasChanges($event)"
+            (reviewCompleted)="onRenderedReviewCompleted($event)"
             (undoChanges)="onUndo()"
           />
         </p-tabpanel>
@@ -47,6 +51,9 @@
             [afterContent]="compareService.modifiedHtml()"
             [beforeContent]="compareService.originalHtml()"
             [canUndo]="canUndo"
+            [canDiscardEdits]="canDiscardEdits"
+            [discardEditsBusy]="discardEditsBusy"
+            (discardEdits)="confirmDiscardEdits()"
             [jobPending]="aiJobPending"
             (contentChanged)="onContentChanged($event)"
             (hasChanges)="onHasChanges($event)"

@@ -56,12 +56,12 @@ export class OpenRouterService {
   }
 
   // Sends the first precomposed system/user pair.
-  async sendMessages(messages: ChatMessage[], preferredModel?: string, temperature = 0, keyType: KeyType = 'paid'): Promise<OpenRouterResponse> {
+  async sendMessages(messages: ChatMessage[], preferredModel?: string, temperature = 0, keyType: KeyType = 'paid', stage?: string): Promise<OpenRouterResponse> {
     const systemPrompt = messages.find((message) => message.role === 'system')?.content ?? '';
     const content = messages.find((message) => message.role === 'user')?.content ?? '';
     if (!systemPrompt) throw new Error('A system message is required.');
 
-    return await this.sendRawPrompt(systemPrompt, content, preferredModel, temperature, keyType);
+    return await this.sendRawPrompt(systemPrompt, content, preferredModel, temperature, keyType, stage);
   }
 
   // Returns just the text from the OpenRouter response
@@ -76,7 +76,7 @@ export class OpenRouterService {
   }
 
   // Centralizes OpenRouter fallbacks, transport, and request state.
-  private async sendRawPrompt(systemPrompt: string, content: string, preferredModel?: string, temperature = 0, keyType: KeyType = 'paid'): Promise<OpenRouterResponse> {
+  private async sendRawPrompt(systemPrompt: string, content: string, preferredModel?: string, temperature = 0, keyType: KeyType = 'paid', stage?: string): Promise<OpenRouterResponse> {
     this.state.set({ loading: true, error: null, respondingModel: null });
 
     const MAX_FALLBACK_MODELS = 3;
@@ -94,9 +94,33 @@ export class OpenRouterService {
         }),
       );
 
+      if (!environment.production) {
+        const usage = response.usage;
+        console.debug('[OpenRouter usage]', {
+          stage: stage ?? 'unlabelled',
+          requestId: response.id,
+          requestedModel: models[0],
+          model: response.model ?? null,
+          inputTokens: usage?.prompt_tokens ?? null,
+          outputTokens: usage?.completion_tokens ?? null,
+          totalTokens: usage?.total_tokens ?? null,
+          status: usage?.prompt_tokens != null && usage.completion_tokens != null ? 'complete' : 'usage unavailable',
+        });
+      }
       this.state.set({ loading: false, error: null, respondingModel: response.model ?? null });
       return response;
     } catch (error: unknown) {
+      if (!environment.production) {
+        console.debug('[OpenRouter usage]', {
+          stage: stage ?? 'unlabelled',
+          requestedModel: models[0],
+          model: null,
+          inputTokens: null,
+          outputTokens: null,
+          totalTokens: null,
+          status: 'request failed',
+        });
+      }
       const message = error instanceof Error ? error.message : 'Unknown error';
       this.state.set({ loading: false, error: message, respondingModel: null });
       throw error;

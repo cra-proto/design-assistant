@@ -8,6 +8,11 @@
   } @else {
     <p-message [text]="'problems.doormats.savedReport' | translate" severity="info" />
   }
+  @if (sourceHtml() && reviewPending()) {
+    <p-message [text]="'problems.doormats.reviewPending' | translate" severity="info" />
+  } @else if (sourceHtml() && hasAnalysis() && !analysisCurrent()) {
+    <p-message [text]="'problems.doormats.staleReport' | translate" severity="warn" />
+  }
 
   @if (findings().length) {
     <div class="doormat-sections">
@@ -144,10 +149,10 @@
 
   <div class="doormat-actions">
     @if (hasAnalysis()) {
-      <p-button [disabled]="displayLoading() || savingIncludes() || clearingResults()" [label]="'problems.clearResults' | translate" (click)="clearResults()" icon="pi pi-trash" severity="secondary" />
+      <p-button [disabled]="displayLoading() || savingIncludes() || clearingResults()" [label]="'problems.clearResults' | translate" (click)="confirmClearResults()" icon="pi pi-trash" severity="secondary" />
     }
     <p-button
-      [disabled]="displayLoading() || savingIncludes() || clearingResults() || !sourceHtml()"
+      [disabled]="displayLoading() || savingIncludes() || clearingResults() || reviewPending() || !sourceHtml()"
       [label]="(hasAnalysis() ? 'problems.doormats.reanalyze' : 'problems.doormats.analyze') | translate"
       [severity]="!hasAnalysis() || !analysisCurrent() ? 'primary' : 'secondary'"
       (click)="analyze()"

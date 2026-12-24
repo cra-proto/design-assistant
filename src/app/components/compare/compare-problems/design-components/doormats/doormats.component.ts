@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
+import { ConfirmationService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { CheckboxModule } from 'primeng/checkbox';
 import { MessageModule } from 'primeng/message';
@@ -36,6 +37,7 @@ export class DoormatsComponent {
   private readonly doormatService = inject(DoormatService);
   private readonly doormatAnalysisService = inject(DoormatAnalysisService);
   private readonly translate = inject(TranslateService);
+  private readonly confirmation = inject(ConfirmationService);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly sourceHtml = input('');
@@ -55,6 +57,7 @@ export class DoormatsComponent {
   protected readonly error = signal<string | null>(null);
   protected readonly hasAnalysis = signal(false);
   protected readonly analysisCurrent = signal(false);
+  protected readonly reviewPending = signal(false);
   protected readonly usedLocalFallback = signal(false);
   protected readonly failedModelSectionIndexes = signal<number[]>([]);
   private readonly modelIssueCount = signal(0);
@@ -117,13 +120,14 @@ export class DoormatsComponent {
       this.issues.set(cached && (!this.isFrench() || frenchComplete) ? this.doormatAnalysisService.getIssuesForDisplay(cached, currentLanguage) : []);
       this.hasAnalysis.set(cached !== null);
       this.analysisCurrent.set(cached?.isCurrent ?? false);
+      this.reviewPending.set(cached?.reviewPending ?? false);
       this.usedLocalFallback.set(cached?.usedLocalFallback ?? false);
       this.failedModelSectionIndexes.set(cached?.failedModelSectionIndexes ?? []);
       this.error.set(null);
       untracked(() => this.emitState());
       if (analysisTrigger > this.handledAnalysisTrigger) {
         this.handledAnalysisTrigger = analysisTrigger;
-        if (html && cached === null && this.analysis()?.summaries.length) untracked(() => void this.analyze());
+        if (html && !cached?.isCurrent && !cached?.reviewPending && this.analysis()?.summaries.length) untracked(() => void this.analyze());
       }
     });
     effect(() => {
@@ -133,7 +137,7 @@ export class DoormatsComponent {
   }
 
   protected async analyze(): Promise<void> {
-    if (!this.sourceHtml() || !this.analysis()?.summaries.length || this.loading()) return;
+    if (!this.sourceHtml() || !this.analysis()?.summaries.length || this.loading() || this.reviewPending()) return;
     this.loading.set(true);
     this.error.set(null);
     this.emitState();
@@ -150,9 +154,22 @@ export class DoormatsComponent {
     }
   }
 
-  protected async clearResults(): Promise<void> {
-    if (!this.hasAnalysis() || this.loading() || this.clearingResults()) return;
+  protected confirmClearResults(): void {
+    if (!this.hasAnalysis() || this.displayLoading() || this.clearingResults() || this.savingIncludes()) return;
     const pagePath = this.pagePath();
+    this.confirmation.confirm({
+      header: this.translate.instant('problems.clearResults'),
+      message: this.translate.instant(this.doormatAnalysisService.hasPairedPage(pagePath)
+        ? 'problems.doormats.clearPairedConfirm' : 'problems.doormats.clearConfirm'),
+      acceptLabel: this.translate.instant('problems.clearResults'),
+      rejectLabel: this.translate.instant('common.cancel'),
+      defaultFocus: 'reject',
+      accept: () => void this.clearResults(pagePath),
+    });
+  }
+
+  private async clearResults(pagePath: string): Promise<void> {
+    if (this.pagePath() !== pagePath || !this.hasAnalysis() || this.displayLoading() || this.clearingResults() || this.savingIncludes()) return;
     this.resultsCleared.emit();
     this.clearingResults.set(true);
     this.error.set(null);
