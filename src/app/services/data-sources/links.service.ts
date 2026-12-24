@@ -6,7 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 
 export type LinkKind = 'main' | 'breadcrumb';
-export type TargetState = 'published' | 'unpublished' | 'notFound' | 'notInSitemap';
+export type TargetState = 'published' | 'unpublished' | 'notFound' | 'redirected' | 'unexpected' | 'notInSitemap';
 
 /** One page of a list (backend caps a page to 2000 items to keep under 6MB transfer limit).
  *  `nextCursor` is present when more pages remain. Pass it back to get the next page.
@@ -23,8 +23,11 @@ export interface PageItem {
   oppPath?: string;
   lastmod?: string;
   lastCrawled?: string;
-  status: 'published' | 'unpublished';
+  status: Exclude<TargetState, 'notInSitemap'>;
   unpublishedAt?: string;
+  redirectTo?: string;
+  lastChecked?: string;
+  referrerCount?: number;
 }
 
 export interface LinkTarget {
@@ -127,7 +130,7 @@ export class LinksService {
     return this.get('referrers', path, { kinds: kinds.join(','), cursor });
   }
 
-  /** <main> and breadcrumb links on the page, each tagged with its target's state (published, unpublished, notInSitemap) */
+  /** <main> and breadcrumb links on the page, each tagged with its target's state (published, unpublished, notFound, redirected, unexpected, notInSitemap) */
   getOutgoing(path: string, cursor?: string): Promise<Paged<OutgoingLink>> {
     return this.get('outgoing', path, { cursor });
   }
@@ -170,6 +173,11 @@ export class LinksService {
     return this.get('unpublished', undefined, { cursor });
   }
 
+  /** Checked link targets (notFound, redirected, unexpected), most referrers first */
+  getProblems(cursor?: string): Promise<Paged<PageItem>> {
+    return this.get('problems', undefined, { cursor });
+  }
+
   /** The getAll functions send one request per 2000 items.
    *  Avoid using these until the data is actually needed. Load time will be much slower for top level pages.
    */
@@ -192,5 +200,10 @@ export class LinksService {
   /** All remaining unpublished pages, from `cursor` onward (or from the start) */
   getAllUnpublished(cursor?: string): Promise<PageItem[]> {
     return this.loadAll((next) => this.getUnpublished(next), cursor);
+  }
+
+  /** All remaining problem pages, from `cursor` onward (or from the start) */
+  getAllProblems(cursor?: string): Promise<PageItem[]> {
+    return this.loadAll((next) => this.getProblems(next), cursor);
   }
 }
