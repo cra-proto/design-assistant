@@ -320,7 +320,7 @@
 	"compare.aiOptions.prompt.user": "Entrez votre requête ici :",
 	"compare.aiOptions.prompts.description": "Sélectionner deux invites à comparer :",
 	"compare.aiOptions.send": "Envoyer à l'IA générative",
-	"compare.button.discardEdits": "Abandonner les modifications de la page",
+	"compare.button.discardEdits": "Réinitialiser la page",
 	"compare.button.undo": "Annuler",
 	"compare.description": "Consultez les modifications suivies pour différentes versions de votre page",
 	"compare.description2": ".",

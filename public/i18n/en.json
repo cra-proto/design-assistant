@@ -320,7 +320,7 @@
 	"compare.aiOptions.prompt.user": "Enter your prompt here:",
 	"compare.aiOptions.prompts.description": "Select two prompts to compare:",
 	"compare.aiOptions.send": "Send to GenAI",
-	"compare.button.discardEdits": "Discard page edits",
+	"compare.button.discardEdits": "Reset page",
 	"compare.button.undo": "Undo",
 	"compare.description": "View tracked changes for different versions of your page",
 	"compare.description2": ".",
