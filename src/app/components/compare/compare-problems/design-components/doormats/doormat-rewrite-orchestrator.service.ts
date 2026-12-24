@@ -8,8 +8,8 @@ import { OpenRouterService } from '../../../../../services/ai/openrouter.service
 import { ChatMessage } from '../../../../../services/ai/prompt.service';
 import { HtmlNormalizationService } from '../../../../../services/html-normalization.service';
 import { DoormatAnalysisService } from './doormat-analysis.service';
-import { DoormatService } from './doormat.service';
 import { DoormatTemplateNormalizerService } from './doormat-template-normalizer.service';
+import { DoormatService } from './doormat.service';
 
 import { findCraTerminologyViolations, getCanadaCaStylePromptRules, getMatchedCraTerminology, getPromptTaskText, resolveCraTerminologyEntries } from '../../../../../common/prompts/_prompt.util';
 
@@ -74,10 +74,18 @@ export class DoormatRewriteOrchestratorService {
       const summaries = this.doormats.analyze(draft.html)?.summaries ?? [];
       const issues = draft.issues.filter((issue) => issue.include && issue.severity !== 'OK');
       const redirects = this.getRedirectReplacements(issues, summaries);
-      const html = issues.length ? (await this.generateRecommendations({
-        html: draft.html, issues: draft.issues, preferredModel, pageUrl: draft.plan.rootUrl, sourceVersion: 'live',
-        featurePlaceholderHrefs: new Set(),
-      })).formattedHtml : draft.html;
+      const html = issues.length
+        ? (
+            await this.generateRecommendations({
+              html: draft.html,
+              issues: draft.issues,
+              preferredModel,
+              pageUrl: draft.plan.rootUrl,
+              sourceVersion: 'live',
+              featurePlaceholderHrefs: new Set(),
+            })
+          ).formattedHtml
+        : draft.html;
       const original = this.parse(draft.html);
       const proposal = this.parse(html);
       const originalItems = this.getItemsByHref(original.body);
@@ -96,9 +104,7 @@ export class DoormatRewriteOrchestratorService {
         const after = proposedItems.get(redirect ? this.formatVerifiedRedirectHref(summary.href, redirect) : summary.href);
         if (!before || !after) return [];
         const url = normalize(summary.href);
-        const planned = draft.plan.sections.find((section) => section.key === 'doormats')?.items.find((item) =>
-          [item.url, item.finalUrl].some((href) => href && normalize(href) === url),
-        );
+        const planned = draft.plan.sections.find((section) => section.key === 'doormats')?.items.find((item) => [item.url, item.finalUrl].some((href) => href && normalize(href) === url));
         const aliases = [url, planned?.url, planned?.finalUrl].filter((href): href is string => !!href).map(normalize);
         const itemIssues = issues.filter((issue) => this.getAffectedIndexes([issue], summaries).has(summary.index));
         if (!itemIssues.length && before.outerHTML !== after.outerHTML) {
@@ -122,8 +128,7 @@ export class DoormatRewriteOrchestratorService {
       }
     }
     const matches = (english: Item, french: Item) =>
-      (!!english.alternate && french.aliases.includes(fr.normalize(english.alternate)))
-      || (!!french.alternate && english.aliases.includes(en.normalize(french.alternate)));
+      (!!english.alternate && french.aliases.includes(fr.normalize(english.alternate))) || (!!french.alternate && english.aliases.includes(en.normalize(french.alternate)));
     const text = (element: Element) => {
       const paragraph = element.querySelector('p');
       return paragraph ? this.getDescriptionTextWithoutFieldflow(paragraph) : '';
@@ -150,7 +155,10 @@ export class DoormatRewriteOrchestratorService {
         unresolved++;
         continue;
       }
-      for (const [item, description] of [[english, proposal.en], [french, proposal.fr]] as const) {
+      for (const [item, description] of [
+        [english, proposal.en],
+        [french, proposal.fr],
+      ] as const) {
         if (description === text(item.after)) continue;
         const revised = item.after.cloneNode(true) as Element;
         const paragraph = revised.querySelector('p') ?? revised.appendChild(revised.ownerDocument.createElement('p'));
@@ -188,7 +196,9 @@ export class DoormatRewriteOrchestratorService {
       const section = item.after.closest('.gc-srvinfo');
       const siblings = Array.from(section?.querySelectorAll('p') ?? [])
         .filter((sibling) => sibling !== paragraph && !sibling.hasAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE))
-        .map((sibling) => this.getDescriptionTextWithoutFieldflow(sibling)).filter(Boolean).slice(0, 3);
+        .map((sibling) => this.getDescriptionTextWithoutFieldflow(sibling))
+        .filter(Boolean)
+        .slice(0, 3);
       return {
         original: item.summary.description,
         proposed: paragraph ? this.getDescriptionTextWithoutFieldflow(paragraph) : '',
@@ -200,27 +210,34 @@ export class DoormatRewriteOrchestratorService {
     };
     const [english, french] = await Promise.all([evidence(en, enUrl), evidence(fr, frUrl)]);
     if (!english || !french) return null;
-    const request = async (fullEvidence: boolean) => this.openRouter.sendMessages([
-      {
-        role: 'system',
-        content: [
-          'Reconcile two proposed Canada.ca doormat description repairs. Use English as the reference for shared meaning and preserve useful additions required by either report.',
-          'For length, grammar or wording repairs that preserve meaning, keep the other language unchanged. Match each section’s sibling style and each destination’s terminology.',
-          'Both destinations must support the shared meaning.',
-          fullEvidence
-            ? 'This request contains the fuller destination evidence. If it still does not support a safe repair, return {"supported":false}.'
-            : 'This request contains abbreviated destination evidence. If you need more context to verify a claim, terminology, or whether the destinations actually differ, return {"needsFullEvidence":true}. Only return {"supported":false} if the evidence establishes a material conflict or an unsafe repair.',
-          'Otherwise return only JSON {"supported":true,"en":"English description","fr":"Canadian French description"}. Use plain text, at most 120 characters each, without trailing punctuation or introductory filler.',
-        ].join(' '),
-      },
-      {
-        role: 'user',
-        content: JSON.stringify({
-          english: fullEvidence ? english : { ...english, destination: this.compactDestinationEvidence(english.destination) },
-          french: fullEvidence ? french : { ...french, destination: this.compactDestinationEvidence(french.destination) },
-        }),
-      },
-    ], preferredModel, 0, 'paid', `bilingual doormat repair reconciliation / ${fullEvidence ? 'full evidence / retry' : 'compact evidence'}`);
+    const request = async (fullEvidence: boolean) =>
+      this.openRouter.sendMessages(
+        [
+          {
+            role: 'system',
+            content: [
+              'Reconcile two proposed Canada.ca doormat description repairs. Use English as the reference for shared meaning and preserve useful additions required by either report.',
+              'For length, grammar or wording repairs that preserve meaning, keep the other language unchanged. Match each section’s sibling style and each destination’s terminology.',
+              'Both destinations must support the shared meaning.',
+              fullEvidence
+                ? 'This request contains the fuller destination evidence. If it still does not support a safe repair, return {"supported":false}.'
+                : 'This request contains abbreviated destination evidence. If you need more context to verify a claim, terminology, or whether the destinations actually differ, return {"needsFullEvidence":true}. Only return {"supported":false} if the evidence establishes a material conflict or an unsafe repair.',
+              'Otherwise return only JSON {"supported":true,"en":"English description","fr":"Canadian French description"}. Use plain text, at most 120 characters each, without trailing punctuation or introductory filler.',
+            ].join(' '),
+          },
+          {
+            role: 'user',
+            content: JSON.stringify({
+              english: fullEvidence ? english : { ...english, destination: this.compactDestinationEvidence(english.destination) },
+              french: fullEvidence ? french : { ...french, destination: this.compactDestinationEvidence(french.destination) },
+            }),
+          },
+        ],
+        preferredModel,
+        0,
+        'paid',
+        `bilingual doormat repair reconciliation / ${fullEvidence ? 'full evidence / retry' : 'compact evidence'}`,
+      );
     const parse = (response: Awaited<ReturnType<typeof request>>): Record<string, unknown> | null => {
       try {
         const raw = (response.choices?.[0]?.message?.content ?? '').trim().replace(/^```(?:json)?\s*|\s*```$/gi, '');
@@ -234,15 +251,17 @@ export class DoormatRewriteOrchestratorService {
       this.debugLog('Bilingual doormat reconciliation retry with fuller evidence', { en: en.summary.href, fr: fr.summary.href });
       result = parse(await request(true));
     }
-    const valid = (value: unknown): value is string => typeof value === 'string' && !!value.trim() && value.trim().length <= 120
-      && !/[<>\r\n]|[.!?;:]$/.test(value.trim())
-      && !/^(?:learn how|learn (?:more )?about|find out|apprenez comment|découvrez comment|en savoir plus)\b/i.test(value.trim());
-    return result?.['supported'] === true && valid(result['en']) && valid(result['fr'])
-      ? { en: result['en'].trim(), fr: result['fr'].trim() } : null;
+    const valid = (value: unknown): value is string =>
+      typeof value === 'string' &&
+      !!value.trim() &&
+      value.trim().length <= 120 &&
+      !/[<>\r\n]|[.!?;:]$/.test(value.trim()) &&
+      !/^(?:learn how|learn (?:more )?about|find out|apprenez comment|découvrez comment|en savoir plus)\b/i.test(value.trim());
+    return result?.['supported'] === true && valid(result['en']) && valid(result['fr']) ? { en: result['en'].trim(), fr: result['fr'].trim() } : null;
   }
 
   private compactDestinationEvidence(context: Record<string, unknown>) {
-    const excerpt = (value: unknown, count: number): unknown[] => Array.isArray(value) ? value.slice(0, count) : [];
+    const excerpt = (value: unknown, count: number): unknown[] => (Array.isArray(value) ? value.slice(0, count) : []);
     return {
       pageTitle: context['pageTitle'],
       pageHeading: context['pageHeading'],
@@ -258,9 +277,7 @@ export class DoormatRewriteOrchestratorService {
     preferredModel?: string,
   ): Promise<{ en: string; fr: string; unresolved: number } | null> {
     const docs = { en: this.parse(en.html), fr: this.parse(fr.html) };
-    const featureTexts = docs.en.querySelector('.gc-features p') || docs.fr.querySelector('.gc-features p')
-      ? await this.featurePlaceholderTexts()
-      : new Set<string>();
+    const featureTexts = docs.en.querySelector('.gc-features p') || docs.fr.querySelector('.gc-features p') ? await this.featurePlaceholderTexts() : new Set<string>();
     const normalize = (href: string, base: string): string => {
       try {
         const url = new URL(href, base);
@@ -270,7 +287,10 @@ export class DoormatRewriteOrchestratorService {
       }
     };
     const findTargets = (doc: Document, plan: typeof en.plan) => {
-      type Section = { heading: string; items: { title: string; href: string; description: string | null }[] };
+      interface Section {
+        heading: string;
+        items: { title: string; href: string; description: string | null }[];
+      }
       const sections = new Map<number | Element, Section>();
       const targets: {
         href: string;
@@ -283,9 +303,7 @@ export class DoormatRewriteOrchestratorService {
         const section = sections.get(key) ?? { heading, items: [] };
         sections.set(key, section);
         const marker = paragraph?.getAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE);
-        const placeholder = paragraph && (kind === 'features'
-          ? this.isFeaturePlaceholder(paragraph, featureTexts)
-          : marker === MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE);
+        const placeholder = paragraph && (kind === 'features' ? this.isFeaturePlaceholder(paragraph, featureTexts) : marker === MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE);
         section.items.push({ title, href, description: paragraph && !placeholder && !marker ? this.getDescriptionTextWithoutFieldflow(paragraph) : null });
         if (paragraph && placeholder) {
           targets.push({ href, title, paragraph, kind, section });
@@ -304,9 +322,7 @@ export class DoormatRewriteOrchestratorService {
       }
       return targets.map((target) => {
         const url = normalize(target.href, plan.rootUrl);
-        const planned = plan.sections.find((section) => section.key === target.kind)?.items.find((item) =>
-          [item.url, item.finalUrl].some((href) => href && normalize(href, plan.rootUrl) === url),
-        );
+        const planned = plan.sections.find((section) => section.key === target.kind)?.items.find((item) => [item.url, item.finalUrl].some((href) => href && normalize(href, plan.rootUrl) === url));
         return { ...target, url, planned };
       });
     };
@@ -319,25 +335,30 @@ export class DoormatRewriteOrchestratorService {
     this.debugLog('Bilingual placeholder detection', { en: countByKind(englishTargets), fr: countByKind(frenchTargets) });
     if (!englishTargets.length && !frenchTargets.length) return null;
 
-    const addEvidence = async (targets: typeof englishTargets, base: string) => Promise.all(targets.map(async (target) => {
-      const evidence = await this.analysis.buildDestinationRewriteContext(target.href, base, 'live');
-      const finalUrl = typeof evidence?.['finalUrl'] === 'string' ? evidence['finalUrl'] : undefined;
-      const alternateUrl = evidence?.['alternateLanguageUrl'];
-      const alternate = target.planned?.alternateLanguageUrl ?? (typeof alternateUrl === 'string' ? alternateUrl : '');
-      return {
-        ...target,
-        aliases: new Set([target.url, target.planned?.url, target.planned?.finalUrl, finalUrl]
-          .filter((href): href is string => !!href).map((href) => normalize(href, base)).filter(Boolean)),
-        alternate,
-        destination: evidence?.['status'] === 'available' ? this.compactDestinationEvidence(evidence) : null,
-      };
-    }));
+    const addEvidence = async (targets: typeof englishTargets, base: string) =>
+      Promise.all(
+        targets.map(async (target) => {
+          const evidence = await this.analysis.buildDestinationRewriteContext(target.href, base, 'live');
+          const finalUrl = typeof evidence?.['finalUrl'] === 'string' ? evidence['finalUrl'] : undefined;
+          const alternateUrl = evidence?.['alternateLanguageUrl'];
+          const alternate = target.planned?.alternateLanguageUrl ?? (typeof alternateUrl === 'string' ? alternateUrl : '');
+          return {
+            ...target,
+            aliases: new Set(
+              [target.url, target.planned?.url, target.planned?.finalUrl, finalUrl]
+                .filter((href): href is string => !!href)
+                .map((href) => normalize(href, base))
+                .filter(Boolean),
+            ),
+            alternate,
+            destination: evidence?.['status'] === 'available' ? this.compactDestinationEvidence(evidence) : null,
+          };
+        }),
+      );
     const [english, french] = await Promise.all([addEvidence(englishTargets, en.plan.rootUrl), addEvidence(frenchTargets, fr.plan.rootUrl)]);
     const matches = (source: (typeof english)[number], target: (typeof french)[number]) =>
-      source.kind === target.kind && (
-        (!!source.alternate && target.aliases.has(normalize(source.alternate, fr.plan.rootUrl)))
-        || (!!target.alternate && source.aliases.has(normalize(target.alternate, en.plan.rootUrl)))
-      );
+      source.kind === target.kind &&
+      ((!!source.alternate && target.aliases.has(normalize(source.alternate, fr.plan.rootUrl))) || (!!target.alternate && source.aliases.has(normalize(target.alternate, en.plan.rootUrl))));
     const pairs = english.flatMap((source, index) => {
       const candidates = french.filter((target) => matches(source, target));
       if (candidates.length !== 1 || english.filter((item) => matches(item, candidates[0])).length !== 1) return [];
@@ -368,25 +389,39 @@ export class DoormatRewriteOrchestratorService {
               : 'Translate each English description into natural Canadian French. Preserve its meaning and use the French destination’s terminology where supplied. Translate the full meaning, even if the French is longer.',
             'Use plain text without trailing punctuation. Siblings with a null description are placeholders and are not writing examples. Return only JSON {"descriptions":[{"id":"1","description":"..."}]}. Copy each supplied ID exactly. Omit a target if it cannot be completed.',
             retry ? 'Retry only the supplied targets that did not produce usable plain text.' : '',
-          ].filter(Boolean).join('\n');
+          ]
+            .filter(Boolean)
+            .join('\n');
           if (language === 'fr') {
             translationUsage.calls++;
             if (retry) translationUsage.retries++;
           }
           try {
-            const response = await this.openRouter.sendMessages([
-              { role: 'system', content: prompt },
-              { role: 'user', content: JSON.stringify({
-                section,
-                targets: pending.map(({ id, source, target }) => {
-                  const item = language === 'en' ? source : target;
-                  return {
-                    id, title: item.title, href: item.href, destination: item.destination,
-                    ...(language === 'fr' ? { englishDescription: descriptions.en.get(id) } : {}),
-                  };
-                }),
-              }) },
-            ], preferredModel, 0, 'paid', stage);
+            const response = await this.openRouter.sendMessages(
+              [
+                { role: 'system', content: prompt },
+                {
+                  role: 'user',
+                  content: JSON.stringify({
+                    section,
+                    targets: pending.map(({ id, source, target }) => {
+                      const item = language === 'en' ? source : target;
+                      return {
+                        id,
+                        title: item.title,
+                        href: item.href,
+                        destination: item.destination,
+                        ...(language === 'fr' ? { englishDescription: descriptions.en.get(id) } : {}),
+                      };
+                    }),
+                  }),
+                },
+              ],
+              preferredModel,
+              0,
+              'paid',
+              stage,
+            );
             if (language === 'fr') {
               const input = response.usage?.prompt_tokens;
               const output = response.usage?.completion_tokens;
@@ -407,8 +442,14 @@ export class DoormatRewriteOrchestratorService {
     };
 
     try {
-      await write('en', pairs.filter(({ source }) => !!source.destination));
-      await write('fr', pairs.filter(({ id }) => descriptions.en.has(id)));
+      await write(
+        'en',
+        pairs.filter(({ source }) => !!source.destination),
+      );
+      await write(
+        'fr',
+        pairs.filter(({ id }) => descriptions.en.has(id)),
+      );
     } finally {
       this.debugLog('French description translation summary', {
         ...translationUsage,
@@ -441,7 +482,10 @@ export class DoormatRewriteOrchestratorService {
     try {
       const config = JSON.parse(task.slice(start + marker.length)) as { rules: { id: string; text: string }[] };
       const relevant = new Set(['sentence-case', 'description-purpose', 'description-intent', 'preserve-human-framing', 'description-length', 'description-style', 'description-quality']);
-      return config.rules.filter(({ id }) => relevant.has(id)).map(({ text }) => text).join('\n');
+      return config.rules
+        .filter(({ id }) => relevant.has(id))
+        .map(({ text }) => text)
+        .join('\n');
     } catch {
       return 'Use sentence case and aim for 120 characters. Add useful scope beyond the link title and choose wording that reflects whether the destination explains a task or lets users do it.';
     }
@@ -463,7 +507,10 @@ export class DoormatRewriteOrchestratorService {
         }
         seen.add(id);
         if (typeof description !== 'string' || /[<>\r\n\x60]/.test(description)) continue;
-        const text = description.trim().replace(/[.!?;:,…]+$/u, '').trimEnd();
+        const text = description
+          .trim()
+          .replace(/[.!?;:,…]+$/u, '')
+          .trimEnd();
         if (text) descriptions.set(id, text);
       }
     } catch {
@@ -495,12 +542,8 @@ export class DoormatRewriteOrchestratorService {
     const normalized = this.templateNormalizer.normalizeLegacyDoormats(params.html);
     const sourceHtml = normalized.html;
     const selectedIssues = params.issues.filter((issue) => issue.include && issue.severity !== 'OK');
-    const featureTargets = params.featurePlaceholderHrefs?.size === 0
-      ? []
-      : await this.buildFeatureRewriteTargets(sourceHtml, params.pageUrl, params.sourceVersion, params.featurePlaceholderHrefs);
-    const context = selectedIssues.length || !featureTargets.length
-      ? await this.analysis.buildRewriteContext(sourceHtml, params.pageUrl, params.sourceVersion)
-      : null;
+    const featureTargets = params.featurePlaceholderHrefs?.size === 0 ? [] : await this.buildFeatureRewriteTargets(sourceHtml, params.pageUrl, params.sourceVersion, params.featurePlaceholderHrefs);
+    const context = selectedIssues.length || !featureTargets.length ? await this.analysis.buildRewriteContext(sourceHtml, params.pageUrl, params.sourceVersion) : null;
     if (!context?.summaries.length && !featureTargets.length) throw new Error('No topic doormats were found in the current page.');
     if (selectedIssues.length && !this.hasCurrentTemplate(sourceHtml)) throw new Error('The topic doormat markup could not be normalized for rewriting.');
     if (!selectedIssues.length && !featureTargets.length) throw new Error('No included topic doormat issues or missing feature descriptions are available to rewrite.');
@@ -905,23 +948,24 @@ export class DoormatRewriteOrchestratorService {
 
   private async featurePlaceholderTexts(): Promise<Set<string>> {
     const key = MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_KEY;
-    const texts = await Promise.all((['en', 'fr'] as const).map(async (language) => {
-      const cached = (this.translate.getTranslations(language) as Record<string, unknown> | undefined)?.[key];
-      if (typeof cached === 'string') return this.cleanText(cached);
-      try {
-        const loaded = await firstValueFrom(this.translate.reloadLang(language));
-        const value = (loaded as Record<string, unknown>)[key];
-        return typeof value === 'string' ? this.cleanText(value) : '';
-      } catch {
-        return '';
-      }
-    }));
+    const texts = await Promise.all(
+      (['en', 'fr'] as const).map(async (language) => {
+        const cached = (this.translate.getTranslations(language) as Record<string, unknown> | undefined)?.[key];
+        if (typeof cached === 'string') return this.cleanText(cached);
+        try {
+          const loaded = await firstValueFrom(this.translate.reloadLang(language));
+          const value = (loaded as Record<string, unknown>)[key];
+          return typeof value === 'string' ? this.cleanText(value) : '';
+        } catch {
+          return '';
+        }
+      }),
+    );
     return new Set(texts.filter(Boolean));
   }
 
   private isFeaturePlaceholder(paragraph: Element, texts: ReadonlySet<string>): boolean {
-    return paragraph.getAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE) === MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE
-      || texts.has(this.getDescriptionTextWithoutFieldflow(paragraph));
+    return paragraph.getAttribute(MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE) === MISSING_FEATURE_DESCRIPTION_PLACEHOLDER_VALUE || texts.has(this.getDescriptionTextWithoutFieldflow(paragraph));
   }
 
   private featureDescriptionForLink(link: HTMLAnchorElement, placeholderTexts?: ReadonlySet<string>): HTMLElement | null {

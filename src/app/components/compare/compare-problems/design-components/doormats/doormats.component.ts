@@ -159,8 +159,7 @@ export class DoormatsComponent {
     const pagePath = this.pagePath();
     this.confirmation.confirm({
       header: this.translate.instant('problems.clearResults'),
-      message: this.translate.instant(this.doormatAnalysisService.hasPairedPage(pagePath)
-        ? 'problems.doormats.clearPairedConfirm' : 'problems.doormats.clearConfirm'),
+      message: this.translate.instant(this.doormatAnalysisService.hasPairedPage(pagePath) ? 'problems.doormats.clearPairedConfirm' : 'problems.doormats.clearConfirm'),
       acceptLabel: this.translate.instant('problems.clearResults'),
       rejectLabel: this.translate.instant('common.cancel'),
       defaultFocus: 'reject',

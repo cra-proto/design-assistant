@@ -14,7 +14,14 @@
       }
     </div>
     @if (canDiscardEdits()) {
-      <p-button class="ml-auto" [disabled]="discardEditsBusy() || editing()" [label]="'compare.button.discardEdits' | translate" (onClick)="discardEdits.emit()" icon="pi pi-trash" severity="secondary" />
+      <p-button
+        [disabled]="discardEditsBusy() || editing()"
+        [label]="'compare.button.discardEdits' | translate"
+        (onClick)="discardEdits.emit()"
+        class="ml-auto"
+        icon="pi pi-trash"
+        severity="secondary"
+      />
     }
   </div>
   <!--Toolbar options-->

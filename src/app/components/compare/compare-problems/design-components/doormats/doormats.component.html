@@ -149,7 +149,13 @@
 
   <div class="doormat-actions">
     @if (hasAnalysis()) {
-      <p-button [disabled]="displayLoading() || savingIncludes() || clearingResults()" [label]="'problems.clearResults' | translate" (click)="confirmClearResults()" icon="pi pi-trash" severity="secondary" />
+      <p-button
+        [disabled]="displayLoading() || savingIncludes() || clearingResults()"
+        [label]="'problems.clearResults' | translate"
+        (click)="confirmClearResults()"
+        icon="pi pi-trash"
+        severity="secondary"
+      />
     }
     <p-button
       [disabled]="displayLoading() || savingIncludes() || clearingResults() || reviewPending() || !sourceHtml()"

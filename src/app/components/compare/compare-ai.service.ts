@@ -16,12 +16,12 @@ import { DoormatAnalysisService } from './compare-problems/design-components/doo
 import { DoormatRewriteOrchestratorService } from './compare-problems/design-components/doormats/doormat-rewrite-orchestrator.service';
 
 import { getPromptTaskText } from '../../common/prompts/_prompt.util';
+import { hashString } from '../../utilities/html/hash.util';
+import { generateUrl } from '../../utilities/html/link.util';
 
 import { AidaLinks } from '../../common/aidaLinks.config';
-import { generateUrl } from '../../utilities/html/link.util';
-import { hashString } from '../../utilities/html/hash.util';
-import { DoormatIssueData } from '../../common/data.model';
 
+import { DoormatIssueData } from '../../common/data.model';
 import { PagePromptKey } from '../../common/prompts/_prompt.enum';
 
 import { PagePrompts } from '../../common/prompts/page.prompts';
@@ -56,10 +56,15 @@ export class CompareAiService {
   public async continueDoormatRewrite(choice: StaleDoormatChoice): Promise<void> {
     const request = this.staleDoormatWarning();
     this.dismissStaleDoormatWarning();
-    if (!request || request.path !== this.compareService.selectedPage() || this.compareService.selectedPrompt() !== 'Doormats'
-      || this.compareService.hasChanges() || (choice === 'selected' && !request.canUseSelections)) return;
-    const sameDrafts = request.drafts.every(({ path, html }) =>
-      (path === request.path ? this.compareService.modifiedHtml()?.html : this.projectCache.getPageEdit(path)?.modifiedHtml.html) === html);
+    if (
+      !request ||
+      request.path !== this.compareService.selectedPage() ||
+      this.compareService.selectedPrompt() !== 'Doormats' ||
+      this.compareService.hasChanges() ||
+      (choice === 'selected' && !request.canUseSelections)
+    )
+      return;
+    const sameDrafts = request.drafts.every(({ path, html }) => (path === request.path ? this.compareService.modifiedHtml()?.html : this.projectCache.getPageEdit(path)?.modifiedHtml.html) === html);
     await this.sendToAI(sameDrafts ? choice : undefined);
   }
 
@@ -154,9 +159,7 @@ export class CompareAiService {
       this.messageService.add({
         severity: 'success',
         summary: this.translate.instant('aiJob.done.summary'),
-        detail: filledPairedPlaceholders
-          ? this.translate.instant('doormatRewrite.pairedPlaceholdersFilled')
-          : this.translate.instant('aiJob.done.detail', { page: this.getPageLabel(pagePath) }),
+        detail: filledPairedPlaceholders ? this.translate.instant('doormatRewrite.pairedPlaceholdersFilled') : this.translate.instant('aiJob.done.detail', { page: this.getPageLabel(pagePath) }),
         life: 5000,
       });
       this.setAdditionalMessages(fallbackCount, frozenDoormatIndexes, unchangedDoormatIndexes);
@@ -178,17 +181,12 @@ export class CompareAiService {
     else this.projectCache.clearAiJobStatus(path);
   }
 
-  private retainedDoormatSelections(
-    activePath: string,
-    drafts: { path: string; html: string; url?: string }[],
-    choice?: StaleDoormatChoice,
-  ): Map<string, DoormatIssueData[]> | null | undefined {
+  private retainedDoormatSelections(activePath: string, drafts: { path: string; html: string; url?: string }[], choice?: StaleDoormatChoice): Map<string, DoormatIssueData[]> | null | undefined {
     const reports = drafts.map((draft) => ({ ...draft, report: this.doormatAnalysis.getRetainedAnalysis(draft.html, draft.path) }));
     if (choice === 'refresh' || reports.some(({ report }) => !report)) return undefined;
     const current = reports.every(({ html, report }, index) => {
       if (reports.length === 1) return report?.isCurrent;
-      return report?.analyzedHtmlHash === hashString(html)
-        && report.analyzedCounterpartHtmlHash === hashString(reports[1 - index].html);
+      return report?.analyzedHtmlHash === hashString(html) && report.analyzedCounterpartHtmlHash === hashString(reports[1 - index].html);
     });
     if (current) return new Map(reports.map(({ path, report }) => [path, report!.issues]));
 
@@ -255,24 +253,26 @@ export class CompareAiService {
     const previousOtherStatus = this.projectCache.getAiJobStatus(otherPath);
     this.projectCache.setAiJobStatus(otherPath, 'pending');
     try {
-      const placeholders = await this.doormatRewriteOrchestrator.generatePairedPlaceholders(
-        { html: sources.en.html, plan: plans.en }, { html: sources.fr.html, plan: plans.fr }, model,
-      );
+      const placeholders = await this.doormatRewriteOrchestrator.generatePairedPlaceholders({ html: sources.en.html, plan: plans.en }, { html: sources.fr.html, plan: plans.fr }, model);
       const snapshot = (language: 'en' | 'fr', html: string) => ({
-        path: paths[language], html, url: sources[language].url ?? plans[language].rootUrl, version: sources[language].version,
+        path: paths[language],
+        html,
+        url: sources[language].url ?? plans[language].rootUrl,
+        version: sources[language].version,
       });
       let result = placeholders;
       if (!placeholders) {
         const drafts = { en: snapshot('en', sources.en.html), fr: snapshot('fr', sources.fr.html) };
         const retained = this.retainedDoormatSelections(pagePath, [drafts.en, drafts.fr], staleChoice);
         if (retained === null) return undefined;
-        const issues = retained
-          ? { en: retained.get(paths.en)!, fr: retained.get(paths.fr)! }
-          : await this.doormatAnalysis.analyzePairedDrafts(drafts, model, staleChoice === 'refresh');
-        result = await this.doormatRewriteOrchestrator.generatePairedRepairs({
-          en: { html: sources.en.html, plan: plans.en, issues: issues.en },
-          fr: { html: sources.fr.html, plan: plans.fr, issues: issues.fr },
-        }, model);
+        const issues = retained ? { en: retained.get(paths.en)!, fr: retained.get(paths.fr)! } : await this.doormatAnalysis.analyzePairedDrafts(drafts, model, staleChoice === 'refresh');
+        result = await this.doormatRewriteOrchestrator.generatePairedRepairs(
+          {
+            en: { html: sources.en.html, plan: plans.en, issues: issues.en },
+            fr: { html: sources.fr.html, plan: plans.fr, issues: issues.fr },
+          },
+          model,
+        );
       }
       if (!result) return null;
       const latestOther = this.projectCache.getPageEdit(otherPath);
@@ -282,8 +282,14 @@ export class CompareAiService {
       }
       const otherHtml = english ? result.fr : result.en;
       if (otherHtml !== other.modifiedHtml.html) {
-        this.projectCache.updatePageEdit(otherPath, other.originalHtml, other.modifiedHtml, other.originalHtml, { ...other.modifiedHtml, html: otherHtml, edited: true },
-          placeholders ? null : hashString(other.modifiedHtml.html));
+        this.projectCache.updatePageEdit(
+          otherPath,
+          other.originalHtml,
+          other.modifiedHtml,
+          other.originalHtml,
+          { ...other.modifiedHtml, html: otherHtml, edited: true },
+          placeholders ? null : hashString(other.modifiedHtml.html),
+        );
       }
       if (result.unresolved) {
         this.messageService.add({
@@ -303,11 +309,14 @@ export class CompareAiService {
     }
   }
 
-  private async generateDoormatPromptResponse(pagePath: string, initialAfter: htmlProcessingResult, staleChoice?: StaleDoormatChoice): Promise<{ response: string; frozenDoormatIndexes: number[]; unchangedDoormatIndexes: number[] } | null> {
+  private async generateDoormatPromptResponse(
+    pagePath: string,
+    initialAfter: htmlProcessingResult,
+    staleChoice?: StaleDoormatChoice,
+  ): Promise<{ response: string; frozenDoormatIndexes: number[]; unchangedDoormatIndexes: number[] } | null> {
     const retained = this.retainedDoormatSelections(pagePath, [{ path: pagePath, html: initialAfter.html, url: initialAfter.url }], staleChoice);
     if (retained === null) return null;
-    const issues = retained?.get(pagePath)
-      ?? await this.doormatAnalysis.analyze(initialAfter.html, pagePath, initialAfter.url, this.compareService.selectedModel(), true, initialAfter.version);
+    const issues = retained?.get(pagePath) ?? (await this.doormatAnalysis.analyze(initialAfter.html, pagePath, initialAfter.url, this.compareService.selectedModel(), true, initialAfter.version));
     const rewriteResult = await this.doormatRewriteOrchestrator.generateRecommendations({
       html: initialAfter.html,
       issues,

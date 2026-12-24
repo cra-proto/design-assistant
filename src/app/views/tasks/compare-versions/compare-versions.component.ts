@@ -23,8 +23,9 @@ import { StyleCardService } from '../../../services/style-card.service';
 import { TopicPageGeneratorService } from '../../../services/topic-page-generator.service';
 import { CompareService } from './compare-versions.service';
 
-import { environment } from '../../../../environments/environment';
 import { generateUrl, getUrlLang } from '../../../utilities/html/link.util';
+
+import { environment } from '../../../../environments/environment';
 
 @Component({
   selector: 'aida-compare-versions',
@@ -162,8 +163,7 @@ export class CompareComponent {
   }
 
   protected get discardEditsBusy(): boolean {
-    return this.discardingEdits() || this.aiJobPending || this.applyingTopicDraft()
-      || this.compareService.loading() || this.compareService.loadingSource();
+    return this.discardingEdits() || this.aiJobPending || this.applyingTopicDraft() || this.compareService.loading() || this.compareService.loadingSource();
   }
 
   protected confirmDiscardEdits(): void {
@@ -191,11 +191,16 @@ export class CompareComponent {
     const url = generateUrl(path, version, owner, repo);
     this.discardingEdits.set(true);
     try {
-      const source = this.projectCache.getCachedHtml(url)
-        ?? await this.htmlNormalization.normalizeHTML(url, version === 'preview' || version.endsWith('UT') ? 'proxy' : 'url');
+      const source = this.projectCache.getCachedHtml(url) ?? (await this.htmlNormalization.normalizeHTML(url, version === 'preview' || version.endsWith('UT') ? 'proxy' : 'url'));
       if (!source?.html) throw new Error('Missing unedited page source');
-      if (path !== this.compareService.selectedPage() || before !== this.compareService.originalHtml()
-        || after !== this.compareService.modifiedHtml() || this.aiJobPending || this.applyingTopicDraft()) return;
+      if (
+        path !== this.compareService.selectedPage() ||
+        before !== this.compareService.originalHtml() ||
+        after !== this.compareService.modifiedHtml() ||
+        this.aiJobPending ||
+        this.applyingTopicDraft()
+      )
+        return;
       this.projectCache.discardPageEdit(path);
       const original = { ...source, version, edited: false };
       this.compareService.selectedSource.set(version);

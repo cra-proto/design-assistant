@@ -298,7 +298,7 @@ export class ProjectCacheService {
     undoStack.push({ beforeContent: previousBefore, afterContent: previousAfter, doormatReviewSourceHash: previousReview });
     const pageEditState: PageEditState = { originalHtml: newBefore, modifiedHtml: newAfter, undoStack };
     if (newBefore.html !== newAfter.html) {
-      pageEditState.doormatReviewSourceHash = doormatReviewSourceHash === undefined ? previousReview : doormatReviewSourceHash ?? undefined;
+      pageEditState.doormatReviewSourceHash = doormatReviewSourceHash === undefined ? previousReview : (doormatReviewSourceHash ?? undefined);
     }
     map.set(path, pageEditState);
     this.pageEdits.set(map);

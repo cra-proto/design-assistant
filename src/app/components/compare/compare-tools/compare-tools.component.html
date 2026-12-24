@@ -54,12 +54,12 @@
 </div>
 
 <p-dialog
-  [visible]="!!compareAiService.staleDoormatWarning()"
-  [header]="'doormatRewrite.stale.title' | translate"
-  [modal]="true"
   [closable]="false"
   [focusOnShow]="false"
+  [header]="'doormatRewrite.stale.title' | translate"
+  [modal]="true"
   [style]="{ width: 'min(42rem, 95vw)' }"
+  [visible]="!!compareAiService.staleDoormatWarning()"
   (onShow)="focusStaleCancel()"
   (visibleChange)="!$event && compareAiService.dismissStaleDoormatWarning()"
 >
@@ -79,7 +79,7 @@
         severity="secondary"
       />
       <p-button [label]="'doormatRewrite.stale.refresh' | translate" (onClick)="compareAiService.continueDoormatRewrite('refresh')" />
-      <button #staleCancelButton type="button" pButton severity="secondary" outlined (click)="compareAiService.dismissStaleDoormatWarning()">
+      <button (click)="compareAiService.dismissStaleDoormatWarning()" #staleCancelButton outlined pButton severity="secondary" type="button">
         <span pButtonLabel>{{ 'common.cancel' | translate }}</span>
       </button>
     </div>

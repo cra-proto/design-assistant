@@ -757,7 +757,9 @@ export class TopicIaComponent {
   }
 
   private countMissingCounterparts(source: TreeNode<TopicIaNodeData>[], target: TreeNode<TopicIaNodeData>[]): number {
-    const sourceItems = this.flattenDetectedTree(source).map((node) => node.data).filter(isDefined);
+    const sourceItems = this.flattenDetectedTree(source)
+      .map((node) => node.data)
+      .filter(isDefined);
     const targetIndex = this.buildDetectedCounterpartIndex(sourceItems, target);
     return sourceItems.filter((item) => this.counterpartStatus(item, targetIndex) !== 'matched').length;
   }
@@ -787,7 +789,9 @@ export class TopicIaComponent {
 
   private bilingualDisplayTree(result: TopicIaResult | null, counterpart: TopicIaResult | null): TreeNode<TopicIaNodeData>[] {
     if (!result) return [];
-    const sourceItems = this.flattenDetectedTree(result.tree).map((node) => node.data).filter(isDefined);
+    const sourceItems = this.flattenDetectedTree(result.tree)
+      .map((node) => node.data)
+      .filter(isDefined);
     const targetIndex = this.buildDetectedCounterpartIndex(sourceItems, counterpart?.tree ?? []);
     const missingLanguage = getUrlLang(counterpart?.rootUrl ?? '') ?? undefined;
     const expandAll = this.crawlDiscrepancyCount() > 0;
@@ -891,7 +895,9 @@ export class TopicIaComponent {
   }
 
   private buildDetectedCounterpartIndex(source: TopicIaNodeData[], target: TreeNode<TopicIaNodeData>[]): CounterpartIndex {
-    const targetItems = this.flattenDetectedTree(target).map((node) => node.data).filter(isDefined);
+    const targetItems = this.flattenDetectedTree(target)
+      .map((node) => node.data)
+      .filter(isDefined);
     const index = this.buildCounterpartIndex(targetItems);
     const collectPublications = (items: TopicIaNodeData[]) => {
       const publications = new Map<string, TopicIaNodeData[]>();
@@ -917,7 +923,10 @@ export class TopicIaComponent {
 
   private brokenPublicationIdentity(item: TopicIaNodeData): string | undefined {
     if (item.httpStatus !== 404 || !item.url) return undefined;
-    const match = /^https:\/\/(?:www\.)?canada\.ca\/(?:en\/revenue-agency\/services\/forms-publications|fr\/agence-revenu\/services\/formulaires-publications)\/publications\/([a-z]{1,4}\d{2,6})\.html(?:[?#].*)?$/i.exec(item.url);
+    const match =
+      /^https:\/\/(?:www\.)?canada\.ca\/(?:en\/revenue-agency\/services\/forms-publications|fr\/agence-revenu\/services\/formulaires-publications)\/publications\/([a-z]{1,4}\d{2,6})\.html(?:[?#].*)?$/i.exec(
+        item.url,
+      );
     const language = match && getUrlLang(item.url);
     return language && match ? `${language}:${match[1].toLowerCase()}` : undefined;
   }

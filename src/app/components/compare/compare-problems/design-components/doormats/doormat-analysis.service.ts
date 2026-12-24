@@ -267,8 +267,13 @@ export class DoormatAnalysisService {
     const frHash = hashString(drafts.fr.html);
     const enReport = this.projectState.getDoormatIssuesReport(drafts.en.path);
     const frReport = this.projectState.getDoormatIssuesReport(drafts.fr.path);
-    if (!force && enReport?.analyzedHtmlHash === enHash && enReport.analyzedCounterpartHtmlHash === frHash
-      && frReport?.analyzedHtmlHash === frHash && frReport.analyzedCounterpartHtmlHash === enHash) {
+    if (
+      !force &&
+      enReport?.analyzedHtmlHash === enHash &&
+      enReport.analyzedCounterpartHtmlHash === frHash &&
+      frReport?.analyzedHtmlHash === frHash &&
+      frReport.analyzedCounterpartHtmlHash === enHash
+    ) {
       return { en: this.cloneFindings(enReport.issues), fr: this.cloneFindings(frReport.issues) };
     }
     const enRunId = this.beginAnalysisRun(drafts.en.path);
@@ -278,7 +283,10 @@ export class DoormatAnalysisService {
     await this.measurePairedDrafts(drafts, enAnalysis, frAnalysis);
     const english = await this.prepareAnalysis({ ...drafts.en, url: drafts.en.url ?? generateUrl(drafts.en.path, 'live') }, preferredModel, { localAnalysis: enAnalysis, counterpartHash: frHash });
     const french = await this.prepareAnalysis({ ...drafts.fr, url: drafts.fr.url ?? generateUrl(drafts.fr.path, 'live') }, preferredModel, { localAnalysis: frAnalysis, counterpartHash: enHash });
-    await this.publishReports([{ path: drafts.en.path, report: english, runId: enRunId }, { path: drafts.fr.path, report: french, runId: frRunId }]);
+    await this.publishReports([
+      { path: drafts.en.path, report: english, runId: enRunId },
+      { path: drafts.fr.path, report: french, runId: frRunId },
+    ]);
     return { en: this.cloneFindings(english.issues), fr: this.cloneFindings(french.issues) };
   }
 
@@ -370,7 +378,13 @@ export class DoormatAnalysisService {
         systemPromptCharacters: systemPrompt.length,
         payloadCharacters: JSON.stringify(sectionPayload).length,
       });
-      let response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(sectionPayload)), preferredModel, 0, 'paid', `doormat analysis / ${analysis.language} / section ${sectionIndex}`);
+      let response = await this.openRouter.sendMessages(
+        this.buildMessages(systemPrompt, JSON.stringify(sectionPayload)),
+        preferredModel,
+        0,
+        'paid',
+        `doormat analysis / ${analysis.language} / section ${sectionIndex}`,
+      );
       this.debugLog('Doormat analysis model response', {
         sectionIndex,
         repairAttempt: 0,
@@ -412,7 +426,13 @@ export class DoormatAnalysisService {
           systemPromptCharacters: systemPrompt.length,
           payloadCharacters: JSON.stringify(repairRequest).length,
         });
-        response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(repairRequest)), preferredModel, 0, 'paid', `doormat analysis repair / ${analysis.language} / section ${sectionIndex}`);
+        response = await this.openRouter.sendMessages(
+          this.buildMessages(systemPrompt, JSON.stringify(repairRequest)),
+          preferredModel,
+          0,
+          'paid',
+          `doormat analysis repair / ${analysis.language} / section ${sectionIndex}`,
+        );
         this.debugLog('Doormat analysis model response', {
           sectionIndex,
           repairAttempt,
@@ -544,9 +564,11 @@ export class DoormatAnalysisService {
     const oppositeHtml = oppositeEdit?.modifiedHtml.html;
     const oppositeHash = oppositeHtml ? hashString(oppositeHtml) : undefined;
     const pairedReport = oppositeHash && pairedPath ? this.projectState.getDoormatIssuesReport(pairedPath) : null;
-    const isCurrent = !!sourceHash && report.analyzedHtmlHash === sourceHash
-      && report.analyzedCounterpartHtmlHash === oppositeHash
-      && (!oppositeHash || (pairedReport?.analyzedHtmlHash === oppositeHash && pairedReport.analyzedCounterpartHtmlHash === sourceHash));
+    const isCurrent =
+      !!sourceHash &&
+      report.analyzedHtmlHash === sourceHash &&
+      report.analyzedCounterpartHtmlHash === oppositeHash &&
+      (!oppositeHash || (pairedReport?.analyzedHtmlHash === oppositeHash && pairedReport.analyzedCounterpartHtmlHash === sourceHash));
     const ownReview = !!sourceHtml && ownEdit?.modifiedHtml.html === sourceHtml && ownEdit.doormatReviewSourceHash === report.analyzedHtmlHash;
     const oppositeReview = !!report.analyzedCounterpartHtmlHash && oppositeEdit?.doormatReviewSourceHash === report.analyzedCounterpartHtmlHash;
     return {
@@ -587,15 +609,16 @@ export class DoormatAnalysisService {
     for (const issue of this.cloneFindings(report.issues)) {
       if ((!issue.include || issue.severity === 'OK') && issue.issueId !== 'broken-link') continue;
       const savedSection = saved.filter((item) => item.sectionIndex === issue.sectionIndex);
-      const indexes = issue.rowType === 'section'
-        ? savedSection.map((item) => item.index)
-        : [...new Set([...(issue.doormatIndex == null ? [] : [issue.doormatIndex]), ...issue.affectedDoormatIndexes])];
+      const indexes =
+        issue.rowType === 'section' ? savedSection.map((item) => item.index) : [...new Set([...(issue.doormatIndex == null ? [] : [issue.doormatIndex]), ...issue.affectedDoormatIndexes])];
       const mapped = indexes.map((index) => remap.get(index));
       const first = mapped[0];
-      const safe = first && mapped.every((item) => item?.sectionIndex === first.sectionIndex)
-        && (issue.rowType !== 'section' || current.filter((item) => item.sectionIndex === first.sectionIndex).length === mapped.length)
-        && (issue.doormatIndex == null || remap.has(issue.doormatIndex))
-        && issue.affectedDoormatIndexes.every((index) => remap.has(index));
+      const safe =
+        first &&
+        mapped.every((item) => item?.sectionIndex === first.sectionIndex) &&
+        (issue.rowType !== 'section' || current.filter((item) => item.sectionIndex === first.sectionIndex).length === mapped.length) &&
+        (issue.doormatIndex == null || remap.has(issue.doormatIndex)) &&
+        issue.affectedDoormatIndexes.every((index) => remap.has(index));
       if (!safe || !first) {
         if (issue.include && issue.severity !== 'OK') return null;
         continue;
@@ -997,8 +1020,7 @@ export class DoormatAnalysisService {
     const destinationLanguage = finalUrl.includes('/fr/') ? 'fr' : finalUrl.includes('/en/') ? 'en' : null;
     const oppositeLanguage = destinationLanguage === 'fr' ? 'en' : destinationLanguage === 'en' ? 'fr' : null;
     const alternateLanguageLink = oppositeLanguage
-      ? doc.querySelector(`link[rel="alternate"][hreflang|="${oppositeLanguage}"][href]`)
-        ?? doc.querySelector(`#wb-lng a[lang|="${oppositeLanguage}"][href]`)
+      ? (doc.querySelector(`link[rel="alternate"][hreflang|="${oppositeLanguage}"][href]`) ?? doc.querySelector(`#wb-lng a[lang|="${oppositeLanguage}"][href]`))
       : null;
     const alternateLanguageUrl = alternateLanguageLink ? (this.resolveDestinationUrl(alternateLanguageLink.getAttribute('href') ?? '', finalUrl) ?? undefined) : undefined;
     const destinationDoormats = this.doormatService.extractSummaries(doc);
@@ -1167,36 +1189,33 @@ export class DoormatAnalysisService {
     return html.length <= DESTINATION_MAIN_HTML_CHARACTER_LIMIT ? { html, truncated: false } : { html: html.slice(0, DESTINATION_MAIN_HTML_CHARACTER_LIMIT), truncated: true };
   }
 
-  private async measurePairedDrafts(
-    drafts: Record<'en' | 'fr', DoormatDraftSnapshot>,
-    enAnalysis: DoormatAnalysis | null,
-    frAnalysis: DoormatAnalysis | null,
-  ): Promise<void> {
+  private async measurePairedDrafts(drafts: Record<'en' | 'fr', DoormatDraftSnapshot>, enAnalysis: DoormatAnalysis | null, frAnalysis: DoormatAnalysis | null): Promise<void> {
     if (!enAnalysis?.summaries.length || !frAnalysis?.summaries.length) return;
     const identify = async (draft: DoormatDraftSnapshot, analysis: DoormatAnalysis, oppositeLanguage: 'en' | 'fr') => {
       const baseUrl = draft.url ?? generateUrl(draft.path, 'live');
       const plan = this.projectState.getTopicPagePlan(draft.path);
       const plannedItems = plan?.sections.flatMap((section) => section.items) ?? [];
-      const byDestination = new Map(plannedItems.flatMap((item) =>
-        [item.url, item.finalUrl].filter(Boolean).map((url) => [this.destinationIdentity(url, baseUrl), item] as const),
-      ));
-      return Promise.all(analysis.summaries.map(async (summary) => {
-        const url = this.resolveDestinationUrl(summary.href, baseUrl);
-        const identity = this.destinationIdentity(url ?? undefined);
-        const planned = byDestination.get(identity);
-        const context = !planned?.alternateLanguageUrl && url ? await this.getDestinationContext(url, baseUrl, draft.version) : null;
-        const oppositePath = url ? this.projectState.getBothPaths(generatePath(url))?.[oppositeLanguage] : undefined;
-        const projectAlternate = oppositePath ? generateUrl(oppositePath, 'live') : undefined;
-        return {
-          summary,
-          aliases: new Set([identity, this.destinationIdentity(planned?.url, baseUrl), this.destinationIdentity(planned?.finalUrl, baseUrl), this.destinationIdentity(context?.finalUrl)].filter(Boolean)),
-          alternate: this.destinationIdentity(planned?.alternateLanguageUrl || context?.alternateLanguageUrl || projectAlternate, baseUrl),
-        };
-      }));
+      const byDestination = new Map(plannedItems.flatMap((item) => [item.url, item.finalUrl].filter(Boolean).map((url) => [this.destinationIdentity(url, baseUrl), item] as const)));
+      return Promise.all(
+        analysis.summaries.map(async (summary) => {
+          const url = this.resolveDestinationUrl(summary.href, baseUrl);
+          const identity = this.destinationIdentity(url ?? undefined);
+          const planned = byDestination.get(identity);
+          const context = !planned?.alternateLanguageUrl && url ? await this.getDestinationContext(url, baseUrl, draft.version) : null;
+          const oppositePath = url ? this.projectState.getBothPaths(generatePath(url))?.[oppositeLanguage] : undefined;
+          const projectAlternate = oppositePath ? generateUrl(oppositePath, 'live') : undefined;
+          return {
+            summary,
+            aliases: new Set(
+              [identity, this.destinationIdentity(planned?.url, baseUrl), this.destinationIdentity(planned?.finalUrl, baseUrl), this.destinationIdentity(context?.finalUrl)].filter(Boolean),
+            ),
+            alternate: this.destinationIdentity(planned?.alternateLanguageUrl || context?.alternateLanguageUrl || projectAlternate, baseUrl),
+          };
+        }),
+      );
     };
     const [en, fr] = await Promise.all([identify(drafts.en, enAnalysis, 'fr'), identify(drafts.fr, frAnalysis, 'en')]);
-    const matches = (english: (typeof en)[number], french: (typeof fr)[number]) =>
-      french.aliases.has(english.alternate) || english.aliases.has(french.alternate);
+    const matches = (english: (typeof en)[number], french: (typeof fr)[number]) => french.aliases.has(english.alternate) || english.aliases.has(french.alternate);
     for (const english of en) {
       const candidates = fr.filter((french) => matches(english, french));
       if (candidates.length !== 1 || en.filter((item) => matches(item, candidates[0])).length !== 1) continue;
@@ -2408,7 +2427,15 @@ export class DoormatAnalysisService {
     }
   }
 
-  private buildReport(sourceHtml: string, issues: DoormatFinding[], model?: string, usedLocalFallback = false, failedModelSectionIndexes: number[] = [], counterpartHash?: string, summaries: DoormatSummary[] = []): DoormatIssuesReport {
+  private buildReport(
+    sourceHtml: string,
+    issues: DoormatFinding[],
+    model?: string,
+    usedLocalFallback = false,
+    failedModelSectionIndexes: number[] = [],
+    counterpartHash?: string,
+    summaries: DoormatSummary[] = [],
+  ): DoormatIssuesReport {
     return {
       usedLocalFallback,
       partialModelFallback: !usedLocalFallback && failedModelSectionIndexes.length > 0,
@@ -2481,7 +2508,13 @@ export class DoormatAnalysisService {
       'Preserve every translation_id exactly. Do not add, remove, combine, split, or reorder items.',
       'Preserve HTML, URLs, code, placeholders, CSS classes, ARIA attributes, identifiers, and quoted source text exactly.',
     ].join(' ');
-    const response = await this.openRouter.sendMessages(this.buildMessages(translationPrompt, JSON.stringify({ target_language: 'fr-CA', items })), AI_ALERT_TRANSLATION_MODEL, 0, 'paid', 'doormat report translation / fr');
+    const response = await this.openRouter.sendMessages(
+      this.buildMessages(translationPrompt, JSON.stringify({ target_language: 'fr-CA', items })),
+      AI_ALERT_TRANSLATION_MODEL,
+      0,
+      'paid',
+      'doormat report translation / fr',
+    );
     const translatedIssues = this.parseFrenchTranslations(response.choices?.[0]?.message?.content ?? '', items);
     if (translatedIssues.length !== items.length || this.translationRunIds.get(pagePath) !== translationRunId) {
       this.setFrenchTranslationStatus(pagePath, translationRunId, 'failed');
