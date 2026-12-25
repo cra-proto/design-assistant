@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { marker } from '@colsen1991/ngx-translate-extract-marker';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
-import { MessageService, TreeNode } from 'primeng/api';
+import { ConfirmationService, MessageService, TreeNode } from 'primeng/api';
 import { TabsModule } from 'primeng/tabs';
 
 import { CompareProblemsComponent } from '../../../components/compare/compare-problems/compare-problems.component';
@@ -12,6 +12,7 @@ import { CompareRenderedComponent } from '../../../components/compare/compare-re
 import { CompareSelectComponent } from '../../../components/compare/compare-select/compare-select.component';
 import { CompareSourceComponent } from '../../../components/compare/compare-source/compare-source.component';
 import { CompareTemplatesComponent } from '../../../components/compare/compare-templates/compare-templates.component';
+import { TopicDraftRequest } from '../../../components/compare/compare-templates/topic-ia/topic-ia.component';
 import { CompareToolsComponent } from '../../../components/compare/compare-tools/compare-tools.component';
 import { EditNodeComponent } from '../../../components/edit-node/edit-node.component';
 
@@ -19,7 +20,10 @@ import { HtmlNormalizationService, htmlProcessingResult } from '../../../service
 import { ProjectCacheService } from '../../../services/project-cache.service';
 import { ProjectStateService } from '../../../services/project-state.service';
 import { StyleCardService } from '../../../services/style-card.service';
+import { TopicPageGeneratorService } from '../../../services/topic-page-generator.service';
 import { CompareService } from './compare-versions.service';
+
+import { generateUrl, getUrlLang } from '../../../utilities/html/link.util';
 
 import { environment } from '../../../../environments/environment';
 
@@ -45,7 +49,11 @@ export class CompareComponent {
   private projectState = inject(ProjectStateService);
   private readonly projectCache = inject(ProjectCacheService);
   private readonly htmlNormalization = inject(HtmlNormalizationService);
+  private readonly topicPageGenerator = inject(TopicPageGeneratorService);
+  protected readonly applyingTopicDraft = signal(false);
   private readonly messageService = inject(MessageService);
+  private readonly confirmation = inject(ConfirmationService);
+  private readonly discardingEdits = signal(false);
   private readonly translate = inject(TranslateService);
   public compareService = inject(CompareService);
 
@@ -89,14 +97,48 @@ export class CompareComponent {
     this.compareService.modifiedHtml.set(event.afterContent);
   }
 
-  async onGeneratedTopicHtml(html: string): Promise<void> {
-    const path = this.compareService.selectedPage();
+  async onGeneratedTopicHtml({ path, html, counterpart }: TopicDraftRequest): Promise<void> {
     const before = this.compareService.originalHtml();
     const currentAfter = this.compareService.modifiedHtml() ?? before;
-    if (!path || !before || !currentAfter) return;
+    if (this.applyingTopicDraft() || path !== this.compareService.selectedPage() || !before || !currentAfter) return;
 
+    this.applyingTopicDraft.set(true);
+    try {
+      const [generatedAfter, paired] = await Promise.all([this.normalizeTopicDraft(html, currentAfter), counterpart ? this.preparePairedTopicDraft(counterpart) : Promise.resolve(null)]);
+      if (path !== this.compareService.selectedPage() || before !== this.compareService.originalHtml() || currentAfter !== (this.compareService.modifiedHtml() ?? before)) return;
+
+      if (paired && counterpart) {
+        this.projectCache.updatePageEdit(counterpart.path, paired.before, paired.current, paired.before, paired.generated, null);
+      }
+      this.projectCache.updatePageEdit(path, before, currentAfter, before, generatedAfter, null);
+      this.compareService.modifiedHtml.set(generatedAfter);
+      this.compareService.selectedView.set('diff');
+      this.messageService.add({
+        severity: 'success',
+        summary: this.translate.instant('editPages.templates.topicIa.generatedSummary'),
+        detail: this.translate.instant(paired ? 'editPages.templates.topicIa.generatedPairedDetail' : 'editPages.templates.topicIa.generatedDetail'),
+        life: 5000,
+      });
+    } catch {
+      this.messageService.add({ severity: 'error', summary: this.translate.instant('editPages.templates.topicIa.pairedDraftFailed') });
+    } finally {
+      this.applyingTopicDraft.set(false);
+    }
+  }
+
+  private async preparePairedTopicDraft({ path, plan, introduction }: NonNullable<TopicDraftRequest['counterpart']>) {
+    const cached = this.projectCache.getPageEdit(path);
+    const source = cached?.originalHtml ?? (await this.htmlNormalization.normalizeHTML(plan.rootUrl, 'url'));
+    if (!source?.html) throw new Error('Missing counterpart page source');
+    const before: htmlProcessingResult = cached?.originalHtml ?? { ...source, version: 'live' };
+    const current = cached?.modifiedHtml ?? before;
+    const html = this.topicPageGenerator.generate(current.html, plan, introduction);
+    return { before, current, generated: await this.normalizeTopicDraft(html, current) };
+  }
+
+  private async normalizeTopicDraft(html: string, currentAfter: htmlProcessingResult): Promise<htmlProcessingResult> {
     const normalized = await this.htmlNormalization.normalizeHTML(html, 'string');
-    const generatedAfter: htmlProcessingResult = {
+    return {
       ...currentAfter,
       ...normalized,
       html: normalized?.html ?? (await this.htmlNormalization.formatHtml(html)),
@@ -104,20 +146,71 @@ export class CompareComponent {
       version: currentAfter.version,
       edited: true,
     };
-    this.projectCache.updatePageEdit(path, before, currentAfter, before, generatedAfter);
-    this.compareService.originalHtml.set(before);
-    this.compareService.modifiedHtml.set(generatedAfter);
-    this.compareService.selectedView.set('diff');
-    this.messageService.add({
-      severity: 'success',
-      summary: this.translate.instant('editPages.templates.topicIa.generatedSummary'),
-      detail: this.translate.instant('editPages.templates.topicIa.generatedDetail'),
-      life: 5000,
-    });
   }
 
   onHasChanges(event: boolean): void {
     this.compareService.hasChanges.set(event);
+  }
+
+  protected onRenderedReviewCompleted({ beforeHtml, afterHtml }: { beforeHtml: string; afterHtml: string }): void {
+    if (this.mode() !== 'ai' || this.compareService.originalHtml()?.html !== beforeHtml || this.compareService.modifiedHtml()?.html !== afterHtml) return;
+    this.projectCache.completeDoormatReview(this.compareService.selectedPage(), beforeHtml, afterHtml);
+  }
+
+  protected get canDiscardEdits(): boolean {
+    const path = this.compareService.selectedPage();
+    return this.showAiTools() && !!path && !!this.projectCache.getPageEdit(path);
+  }
+
+  protected get discardEditsBusy(): boolean {
+    return this.discardingEdits() || this.aiJobPending || this.applyingTopicDraft() || this.compareService.loading() || this.compareService.loadingSource();
+  }
+
+  protected confirmDiscardEdits(): void {
+    if (!this.canDiscardEdits || this.discardEditsBusy) return;
+    const path = this.compareService.selectedPage();
+    const language = getUrlLang(path);
+    const locale = this.translate.currentLang() || 'en';
+    const languageName = language ? new Intl.DisplayNames([locale], { type: 'language' }).of(language) : '';
+    this.confirmation.confirm({
+      header: this.translate.instant('compare.button.discardEdits'),
+      message: this.translate.instant('compare.discardEdits.confirm', { path, language: languageName }),
+      acceptLabel: this.translate.instant('compare.button.discardEdits'),
+      rejectLabel: this.translate.instant('common.cancel'),
+      defaultFocus: 'reject',
+      accept: () => void this.discardEdits(path),
+    });
+  }
+
+  private async discardEdits(path: string): Promise<void> {
+    if (path !== this.compareService.selectedPage() || !this.canDiscardEdits || this.discardEditsBusy) return;
+    const before = this.compareService.originalHtml();
+    const after = this.compareService.modifiedHtml();
+    const version = before?.version ?? this.compareService.selectedSource();
+    const { owner, repo } = this.projectState.getProject().github;
+    const url = generateUrl(path, version, owner, repo);
+    this.discardingEdits.set(true);
+    try {
+      const source = this.projectCache.getCachedHtml(url) ?? (await this.htmlNormalization.normalizeHTML(url, version === 'preview' || version.endsWith('UT') ? 'proxy' : 'url'));
+      if (!source?.html) throw new Error('Missing unedited page source');
+      if (
+        path !== this.compareService.selectedPage() ||
+        before !== this.compareService.originalHtml() ||
+        after !== this.compareService.modifiedHtml() ||
+        this.aiJobPending ||
+        this.applyingTopicDraft()
+      )
+        return;
+      this.projectCache.discardPageEdit(path);
+      const original = { ...source, version, edited: false };
+      this.compareService.selectedSource.set(version);
+      this.compareService.originalHtml.set(original);
+      this.compareService.modifiedHtml.set(original);
+    } catch {
+      this.messageService.add({ severity: 'error', summary: this.translate.instant('compare.discardEdits.error') });
+    } finally {
+      this.discardingEdits.set(false);
+    }
   }
 
   onUndo(): void {

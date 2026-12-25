@@ -29,7 +29,7 @@
       <label class="font-semibold" for="topic-ia-depth">{{ 'editPages.templates.topicIa.depth' | translate }}</label>
       <p-inputnumber [(ngModel)]="depth" [max]="6" [min]="1" [showButtons]="true" inputId="topic-ia-depth" />
     </div>
-    <p-button [disabled]="!canonicalUrl()" [label]="'editPages.templates.topicIa.getSubpages' | translate" [loading]="loading()" (onClick)="checkIa()" icon="pi pi-sitemap" />
+    <p-button [disabled]="!canonicalUrl() || clearing()" [label]="'editPages.templates.topicIa.getSubpages' | translate" [loading]="loading()" (onClick)="checkIa()" icon="pi pi-sitemap" />
   </div>
 
   @if (loading()) {
@@ -155,6 +155,20 @@
     </p-tree>
 
     <div class="flex flex-row flex-wrap justify-content-end align-items-end gap-3 mt-3">
+      @if (unmatchedSelectedCount()) {
+        <p-message class="w-full" severity="warn">
+          <div>
+            <div>{{ 'editPages.templates.topicIa.unmatchedSelectionDetail' | translate: { count: unmatchedSelectedCount() } }}</div>
+            <ul class="mb-0 mt-2">
+              @for (item of unmatchedSelected(); track $index) {
+                <li>
+                  <a [href]="item.finalUrl || item.url" rel="noopener noreferrer" target="_blank">{{ item.label || item.url }}</a>
+                </li>
+              }
+            </ul>
+          </div>
+        </p-message>
+      }
       <fieldset class="border-1 surface-border border-round px-3 pb-2 m-0">
         <legend class="font-semibold px-1 mb-2">{{ 'editPages.templates.topicIa.includeOptionalComponents' | translate }}</legend>
         <div class="flex flex-row flex-wrap align-items-center gap-3">
@@ -169,18 +183,112 @@
         </div>
       </fieldset>
       <div class="flex flex-row flex-wrap align-items-center justify-content-end gap-3">
-        <p-button [disabled]="!sourceHtml()" [label]="'editPages.templates.topicIa.generate' | translate" [loading]="generating()" (onClick)="generateTopicPage()" icon="pi pi-file-edit" />
-        <p-button [disabled]="loading() || generating()" [label]="'problems.clearResults' | translate" (onClick)="clearResults()" icon="pi pi-trash" severity="secondary" />
+        <p-button
+          [disabled]="!sourceHtml() || loading()"
+          [label]="'editPages.templates.topicIa.generate' | translate"
+          [loading]="generating() || applyingDraft()"
+          (onClick)="generateTopicPage()"
+          icon="pi pi-file-edit"
+        />
+        <p-button
+          [disabled]="loading() || generating() || applyingDraft() || clearing()"
+          [label]="'problems.clearResults' | translate"
+          (onClick)="clearResults()"
+          icon="pi pi-trash"
+          severity="secondary"
+        />
       </div>
     </div>
 
-    <h2>{{ 'editPages.templates.topicIa.detectedStructure' | translate }}</h2>
-    @if (iaResult.tree.length) {
-      <p-tree [value]="detectedDisplayTree()">
+    <h2 #detectedIaHeading tabindex="-1">{{ 'editPages.templates.topicIa.detectedStructure' | translate }}</h2>
+    @if (counterpartResult(); as pairedResult) {
+      <p-message
+        [severity]="crawlDiscrepancyCount() ? 'warn' : 'success'"
+        [text]="'editPages.templates.topicIa.bilingualDiscrepancies' | translate: { count: crawlDiscrepancyCount() }"
+        class="block mb-3"
+      />
+      @if (crawlRedirectCount()) {
+        <p-message [text]="redirectSummaryKey() | translate: { count: crawlRedirectCount() }" class="block mb-3" severity="info" />
+      }
+      <div class="topic-ia-bilingual-trees">
+        <section>
+          <h3>{{ crawlLanguageKey(iaResult) | translate }}</h3>
+          <ng-container *ngTemplateOutlet="detectedTree; context: { tree: detectedDisplayTree() }" />
+        </section>
+        <section>
+          <h3>{{ crawlLanguageKey(pairedResult) | translate }}</h3>
+          <ng-container *ngTemplateOutlet="detectedTree; context: { tree: counterpartDisplayTree() }" />
+        </section>
+      </div>
+    } @else if (iaResult.tree.length) {
+      <ng-container *ngTemplateOutlet="detectedTree; context: { tree: detectedDisplayTree() }" />
+    } @else {
+      <p>{{ 'editPages.templates.topicIa.noSubpages' | translate }}</p>
+    }
+
+    <ng-template #detectedTree let-tree="tree">
+      <p-tree [value]="tree">
         <ng-template let-node pTemplate="default">
           <a [href]="nodeUrl(node)" class="ia-label" rel="noopener noreferrer" target="_blank">{{ node.label }}</a>
           @if (nodeVisits(node); as visits) {
             <span class="text-color-secondary ml-2">({{ visits }} {{ 'editPages.templates.topicIa.visits' | translate }})</span>
+          }
+          @if (node.data?.missingFromLanguage) {
+            <span class="inline-flex align-items-center gap-1 ml-2">
+              <span class="topic-ia-discrepancy-pill"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ missingCrawlLabelKey(node) | translate }}</span>
+              <p-button
+                [ariaLabel]="'editPages.templates.topicIa.discrepancyHelp' | translate"
+                (onClick)="discrepancyPopover.toggle($event)"
+                icon="pi pi-question-circle"
+                rounded
+                severity="secondary"
+                size="small"
+                text
+              />
+              <p-popover #discrepancyPopover styleClass="w-30rem max-w-full">
+                <div class="flex flex-column gap-2">
+                  <strong>{{ missingCrawlLabelKey(node) | translate }}</strong>
+                  <span
+                    ><strong>{{ 'editPages.templates.topicIa.requestedUrl' | translate }}:</strong> {{ node.data.url }}</span
+                  >
+                  @if (isRedirect(node)) {
+                    <span
+                      ><strong>{{ 'editPages.templates.topicIa.finalUrl' | translate }}:</strong> {{ node.data.finalUrl }}</span
+                    >
+                  }
+                  @if (node.data?.alternateLanguageUrl) {
+                    <span
+                      ><strong>{{ 'editPages.templates.topicIa.alternateUrl' | translate }}:</strong> {{ node.data.alternateLanguageUrl }}</span
+                    >
+                  }
+                </div>
+              </p-popover>
+            </span>
+          }
+          @if (isRedirect(node)) {
+            <span class="inline-flex align-items-center gap-1 ml-2">
+              <span class="topic-ia-redirect-pill"><i class="pi pi-directions" aria-hidden="true"></i> {{ 'editPages.templates.topicIa.redirect' | translate }}</span>
+              <p-button
+                [ariaLabel]="'editPages.templates.topicIa.redirectHelp' | translate"
+                (onClick)="redirectPopover.toggle($event)"
+                icon="pi pi-question-circle"
+                rounded
+                severity="secondary"
+                size="small"
+                text
+              />
+              <p-popover #redirectPopover styleClass="w-30rem max-w-full">
+                <div class="flex flex-column gap-2">
+                  <strong>{{ 'editPages.templates.topicIa.redirect' | translate }}</strong>
+                  <span
+                    ><strong>{{ 'editPages.templates.topicIa.requestedUrl' | translate }}:</strong> {{ node.data.url }}</span
+                  >
+                  <span
+                    ><strong>{{ 'editPages.templates.topicIa.finalUrl' | translate }}:</strong> {{ node.data.finalUrl }}</span
+                  >
+                </div>
+              </p-popover>
+            </span>
           }
           @if (node.data?.httpStatus !== undefined) {
             <span class="inline-flex align-items-center gap-1 ml-2">
@@ -212,8 +320,6 @@
           }
         </ng-template>
       </p-tree>
-    } @else {
-      <p>{{ 'editPages.templates.topicIa.noSubpages' | translate }}</p>
-    }
+    </ng-template>
   }
 </div>

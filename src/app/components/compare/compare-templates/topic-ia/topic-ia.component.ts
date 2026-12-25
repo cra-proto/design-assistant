@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
+import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { marker } from '@colsen1991/ngx-translate-extract-marker';
@@ -13,6 +14,7 @@ import { PopoverModule } from 'primeng/popover';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { TreeModule, TreeNodeDropEvent } from 'primeng/tree';
 
+import { FetchService } from '../../../../services/fetch.service';
 import { ProjectStateService } from '../../../../services/project-state.service';
 import { StyleTreeNodeService } from '../../../../services/style-treenode.service';
 import { TableMetadataService } from '../../../../services/table-metadata.service';
@@ -21,7 +23,7 @@ import { TopicPageGeneratorService } from '../../../../services/topic-page-gener
 import { TopicPageCurrentLink, TopicPageSectionExtractorService } from '../../../../services/topic-page-section-extractor.service';
 import { UserSettingsService } from '../../../../services/user-settings.service';
 
-import { generateUrl } from '../../../../utilities/html/link.util';
+import { generateUrl, getUrlLang } from '../../../../utilities/html/link.util';
 
 import { TOPIC_PAGE_SECTION_LIMITS } from '../../../../common/topic-page.config';
 
@@ -29,7 +31,7 @@ import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanS
 
 @Component({
   selector: 'aida-topic-ia',
-  imports: [FormsModule, TranslatePipe, ButtonModule, CheckboxModule, InputNumberModule, MessageModule, PopoverModule, ProgressBarModule, TreeModule],
+  imports: [FormsModule, NgTemplateOutlet, TranslatePipe, ButtonModule, CheckboxModule, InputNumberModule, MessageModule, PopoverModule, ProgressBarModule, TreeModule],
   providers: [TreeDragDropService],
   templateUrl: './topic-ia.component.html',
   styleUrl: './topic-ia.component.css',
@@ -37,6 +39,7 @@ import { TopicPageDetectedNode, TopicPagePlan, TopicPagePlanItem, TopicPagePlanS
 })
 export class TopicIaComponent {
   private readonly topicIaService = inject(TopicIaService);
+  private readonly fetchService = inject(FetchService);
   private readonly sectionExtractor = inject(TopicPageSectionExtractorService);
   private readonly projectState = inject(ProjectStateService);
   private readonly messageService = inject(MessageService);
@@ -50,6 +53,13 @@ export class TopicIaComponent {
   private loadedPagePath = '';
 
   private markDynamicTranslations(): void {
+    marker('editPages.templates.topicIa.language.en');
+    marker('editPages.templates.topicIa.language.fr');
+    marker('editPages.templates.topicIa.missingFromCrawl.en');
+    marker('editPages.templates.topicIa.missingFromCrawl.fr');
+    marker('editPages.templates.topicIa.noAlternateLanguageLink');
+    marker('editPages.templates.topicIa.redirectSummary.one');
+    marker('editPages.templates.topicIa.redirectSummary.other');
     marker('editPages.templates.topicIa.suggested.doormats');
     marker('editPages.templates.topicIa.suggested.features');
     marker('editPages.templates.topicIa.suggested.focusOn');
@@ -59,21 +69,41 @@ export class TopicIaComponent {
 
   readonly sourceHtml = input('');
   readonly pagePath = input.required<string>();
-  readonly generatedHtml = output<string>();
+  readonly applyingDraft = input(false);
+  readonly generatedHtml = output<TopicDraftRequest>();
+  private readonly detectedIaHeading = viewChild<ElementRef<HTMLElement>>('detectedIaHeading');
 
   protected depth = 2;
   protected readonly sectionLimits = TOPIC_PAGE_SECTION_LIMITS;
   protected readonly loading = signal(false);
   protected readonly generating = signal(false);
+  protected readonly clearing = signal(false);
   protected readonly includeHeroImage = signal(false);
   protected readonly includeSocialMedia = signal(false);
   protected readonly progress = signal(0);
   protected readonly result = signal<TopicIaResult | null>(null);
+  protected readonly counterpartResult = signal<TopicIaResult | null>(null);
   protected readonly detectedDisplayTree = computed<TreeNode<TopicIaNodeData>[]>(() => {
-    const tree = (this.result()?.tree ?? []).map((node) => this.cloneDetectedNode(node));
+    const result = this.result();
+    const counterpart = this.counterpartResult();
+    const tree = this.bilingualDisplayTree(result, counterpart);
     this.applyDetectedIaListStyles(tree);
     return tree;
   });
+  protected readonly counterpartDisplayTree = computed<TreeNode<TopicIaNodeData>[]>(() => {
+    const result = this.counterpartResult();
+    const counterpart = this.result();
+    const tree = this.bilingualDisplayTree(result, counterpart);
+    this.applyDetectedIaListStyles(tree);
+    return tree;
+  });
+  protected readonly crawlDiscrepancyCount = computed(() => {
+    const active = this.result();
+    const counterpart = this.counterpartResult();
+    if (!active || !counterpart) return 0;
+    return this.countMissingCounterparts(active.tree, counterpart.tree) + this.countMissingCounterparts(counterpart.tree, active.tree);
+  });
+  protected readonly crawlRedirectCount = computed(() => this.countRedirects(this.result()?.tree ?? []) + this.countRedirects(this.counterpartResult()?.tree ?? []));
   protected readonly suggestionTree = signal<TreeNode<TopicIaEditorNodeData>[]>([]);
   protected readonly suggestionDisplayTree = computed<TreeNode<TopicIaEditorNodeData>[]>(() => {
     const sourceRoot = this.result()?.tree[0];
@@ -99,6 +129,8 @@ export class TopicIaComponent {
     return tree;
   });
   protected readonly existingTopicPage = signal(false);
+  protected readonly unmatchedSelected = signal<TopicPagePlanItem[]>([]);
+  protected readonly unmatchedSelectedCount = computed(() => this.unmatchedSelected().length);
   protected readonly error = signal(false);
   protected readonly canonicalUrl = computed(() => {
     const path = this.pagePath();
@@ -115,19 +147,41 @@ export class TopicIaComponent {
 
   protected async checkIa(): Promise<void> {
     const rootUrl = this.canonicalUrl();
-    if (!rootUrl || this.loading()) return;
+    const path = this.pagePath();
+    if (!rootUrl || this.loading() || this.clearing()) return;
     this.loading.set(true);
     this.progress.set(0);
     this.error.set(false);
 
     try {
-      const result = await this.topicIaService.buildIaTree(rootUrl, this.depth, {
-        onStart: () => this.progress.set(5),
-        onProgress: (processed, total) => this.progress.set(total ? Math.max(5, Math.round((processed / total) * 100)) : 5),
-        onDone: () => this.progress.set(100),
-      });
+      const { counterpartPath } = this.pairedPageContext(this.pagePath());
+      const counterpartUrl = counterpartPath ? generateUrl(counterpartPath, 'live') : '';
+      let activeProgress = 0;
+      let counterpartProgress = counterpartUrl ? 0 : 100;
+      const updateProgress = (): void => this.progress.set(Math.round((activeProgress + counterpartProgress) / 2));
+      const crawl = (url: string, update: (value: number) => void): Promise<TopicIaResult> =>
+        this.topicIaService.buildIaTree(url, this.depth, {
+          onStart: () => update(5),
+          onProgress: (processed, total) => update(total ? Math.max(5, Math.round((processed / total) * 100)) : 5),
+          onDone: () => update(100),
+        });
+      const [result, counterpart, counterpartSource] = await Promise.all([
+        crawl(rootUrl, (value) => {
+          activeProgress = value;
+          updateProgress();
+        }),
+        counterpartUrl
+          ? crawl(counterpartUrl, (value) => {
+              counterpartProgress = value;
+              updateProgress();
+            })
+          : Promise.resolve(null),
+        counterpartUrl ? this.fetchService.fetchContentAndStatus(counterpartUrl, 'prod', 1, 'none', true).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (this.pagePath() !== path) return;
       this.indexDetectedLevels(result.tree);
       this.result.set(result);
+      this.counterpartResult.set(counterpart);
       const suggestionTree = this.buildSuggestionTree(
         result.suggestedSections.map((section) => ({
           key: section.key,
@@ -138,10 +192,17 @@ export class TopicIaComponent {
       this.existingTopicPage.set(currentPage.isTopicPage);
       this.currentSections = currentPage.sections;
       this.addCurrentLinksMissingFromIa(suggestionTree);
+      const liveItems = counterpart ? await this.verifyExistingLinks(suggestionTree, counterpart) : [];
+      if (this.pagePath() !== path) return;
       this.sortInitialSuggestions(suggestionTree);
       this.applySuggestionStates(suggestionTree);
       this.suggestionTree.set(suggestionTree);
+      if (counterpart && counterpartPath) {
+        const current = counterpartSource?.status === 200 ? this.sectionExtractor.extract(counterpartSource.doc.documentElement.outerHTML, counterpartSource.finalUrl || counterpart.rootUrl) : null;
+        this.saveCounterpartPlan(counterpartPath, counterpart, liveItems, current);
+      }
       this.saveTopicPagePlan();
+      this.scrollToDetectedIaIfNeeded();
     } catch {
       this.error.set(true);
     } finally {
@@ -215,7 +276,15 @@ export class TopicIaComponent {
 
   protected generateTopicPage(): void {
     const path = this.pagePath();
-    if (!path || !this.sourceHtml() || !this.result() || this.generating()) return;
+    if (!path || !this.sourceHtml() || !this.result() || this.generating() || this.applyingDraft()) return;
+    if (this.unmatchedSelectedCount()) {
+      this.messageService.add({
+        severity: 'warn',
+        summary: this.translate.instant('editPages.templates.topicIa.unmatchedSelectionSummary'),
+        detail: this.translate.instant('editPages.templates.topicIa.unmatchedSelectionDetail', { count: this.unmatchedSelectedCount() }),
+      });
+      return;
+    }
     this.generating.set(true);
     try {
       this.saveTopicPagePlan();
@@ -223,7 +292,23 @@ export class TopicIaComponent {
       if (!plan) return;
       const metadataIntroduction = this.metadataIntroduction(plan.sourceLanguage);
       const usesMetadataIntroduction = this.topicPageGenerator.usesMetadataIntroduction(this.sourceHtml(), metadataIntroduction);
-      this.generatedHtml.emit(this.topicPageGenerator.generate(this.sourceHtml(), plan, metadataIntroduction));
+      const { counterpartPath } = this.pairedPageContext(path);
+      const counterpartPlan = counterpartPath ? this.projectState.getTopicPagePlan(counterpartPath) : null;
+      if ((counterpartPath && !counterpartPlan) || this.unmatchedSelectedCount()) {
+        this.messageService.add({ severity: 'warn', summary: this.translate.instant('editPages.templates.topicIa.pairedDraftFailed') });
+        return;
+      }
+      this.generatedHtml.emit({
+        path,
+        html: this.topicPageGenerator.generate(this.sourceHtml(), plan, metadataIntroduction),
+        counterpart: counterpartPlan
+          ? {
+              path: counterpartPath,
+              plan: counterpartPlan,
+              introduction: this.metadataIntroduction(counterpartPlan.sourceLanguage, counterpartPath),
+            }
+          : undefined,
+      });
       if (usesMetadataIntroduction) {
         this.messageService.add({
           severity: 'warn',
@@ -237,13 +322,26 @@ export class TopicIaComponent {
     }
   }
 
-  protected clearResults(): void {
+  protected async clearResults(): Promise<void> {
     const path = this.pagePath();
-    if (!path || this.loading() || this.generating()) return;
-    this.projectState.clearTopicPagePlan(path);
+    if (!path || this.loading() || this.generating() || this.applyingDraft() || this.clearing()) return;
+    const { paths } = this.pairedPageContext(path);
+    const pairedPaths = paths ? [paths.en, paths.fr].filter(Boolean) : [path];
+    new Set(pairedPaths).forEach((pairedPath) => this.projectState.clearTopicPagePlan(pairedPath));
     this.error.set(false);
     this.progress.set(0);
     this.loadSavedPlan(path);
+    this.clearing.set(true);
+    try {
+      if (await this.projectState.saveProject().catch(() => false)) return;
+    } finally {
+      this.clearing.set(false);
+    }
+    this.messageService.add({
+      severity: 'error',
+      summary: this.translate.instant('editPages.templates.topicIa.clearSaveError'),
+      sticky: true,
+    });
   }
 
   protected updateIncludeHeroImage(value: boolean): void {
@@ -256,8 +354,7 @@ export class TopicIaComponent {
     this.saveTopicPagePlan();
   }
 
-  private metadataIntroduction(language: 'en' | 'fr'): string {
-    const path = this.pagePath();
+  private metadataIntroduction(language: 'en' | 'fr', path = this.pagePath()): string {
     const node = this.projectState.findNodeByPath(this.projectState.getProject().projectData, path, language);
     const data = node?.data;
     if (!data) return '';
@@ -279,7 +376,8 @@ export class TopicIaComponent {
     const existingUrls = new Set(
       tree
         .flatMap((category) => category.children ?? [])
-        .map((node) => this.sectionExtractor.normalizeUrl(node.data?.url ?? ''))
+        .flatMap((node) => [node.data?.url, node.data?.finalUrl])
+        .map((url) => this.sectionExtractor.normalizeUrl(url ?? ''))
         .filter(Boolean),
     );
 
@@ -312,7 +410,7 @@ export class TopicIaComponent {
       const targetSection = category.data?.sectionKey;
       if (!targetSection) continue;
       for (const node of category.children ?? []) {
-        const current = this.currentSections.get(this.sectionExtractor.normalizeUrl(node.data?.url ?? ''));
+        const current = this.currentLink(node.data);
         if (node.data) {
           node.data.currentSection = current?.section;
           node.data.description ??= current?.description;
@@ -342,7 +440,7 @@ export class TopicIaComponent {
   private sortInitialSuggestions(tree: TreeNode<TopicIaEditorNodeData>[]): void {
     const byVisits = (left: TreeNode<TopicIaEditorNodeData>, right: TreeNode<TopicIaEditorNodeData>): number => (right.data?.visits ?? -1) - (left.data?.visits ?? -1);
     const liveOrder = (node: TreeNode<TopicIaEditorNodeData>, section: TopicPageCurrentLink['section']): number | null => {
-      const current = this.currentSections.get(this.sectionExtractor.normalizeUrl(node.data?.url ?? ''));
+      const current = this.currentLink(node.data);
       return current?.section === section ? current.order : null;
     };
 
@@ -365,6 +463,10 @@ export class TopicIaComponent {
         return byVisits(left, right);
       });
     }
+  }
+
+  private currentLink(item?: BilingualLinkIdentity): TopicPageCurrentLink | undefined {
+    return this.currentSections.get(this.sectionExtractor.normalizeUrl(item?.url ?? '')) ?? this.currentSections.get(this.sectionExtractor.normalizeUrl(item?.finalUrl ?? ''));
   }
 
   private groupNotSuggestedPillRows(tree: TreeNode<TopicIaEditorNodeData>[]): void {
@@ -407,6 +509,8 @@ export class TopicIaComponent {
           missingFromIa: item.missingFromIa,
           dropdownOptionCount: item.dropdownOptionCount,
           httpStatus: item.httpStatus,
+          alternateLanguageUrl: item.alternateLanguageUrl,
+          finalUrl: item.finalUrl,
           isCategory: false,
         },
         draggable: item.httpStatus === undefined,
@@ -426,6 +530,8 @@ export class TopicIaComponent {
       missingFromIa: 'missingFromIa' in (node.data ?? {}) ? (node.data as TopicIaEditorNodeData).missingFromIa : undefined,
       dropdownOptionCount: node.data?.dropdownOptionCount,
       httpStatus: node.data?.httpStatus,
+      alternateLanguageUrl: node.data?.alternateLanguageUrl,
+      finalUrl: node.data?.finalUrl,
     };
   }
 
@@ -433,38 +539,137 @@ export class TopicIaComponent {
     const result = this.result();
     const path = this.pagePath();
     if (!result || !path) return;
-    const plan: TopicPagePlan = {
+    const sections = this.suggestionTree().map((category) => ({
+      key: category.data!.sectionKey!,
+      items: (category.children ?? []).map((node) => this.planItemFromNode(node)),
+    }));
+    const plan = this.createPlan(result, getUrlLang(path) ?? 'en', sections, this.existingTopicPage());
+    this.projectState.setTopicPagePlan(path, plan);
+    this.synchronizeCounterpartPlan(path, plan);
+  }
+
+  private async verifyExistingLinks(tree: TreeNode<TopicIaEditorNodeData>[], counterpart: TopicIaResult): Promise<TopicPagePlanItem[]> {
+    const language = getUrlLang(counterpart.rootUrl);
+    if (!language) return [];
+    const items = counterpart.suggestedSections.flatMap((section) => section.nodes.map((node) => this.planItemFromNode(node)));
+    const index = this.buildCounterpartIndex(items);
+    const existing = tree
+      .flatMap((section) => section.children ?? [])
+      .map((node) => node.data)
+      .filter((item): item is TopicIaEditorNodeData => !!item?.missingFromIa && this.counterpartStatus(item, index) !== 'matched');
+    const verified: TopicPagePlanItem[] = [];
+    for (const item of existing) {
+      const pair = await this.topicIaService.verifyLiveCounterpart(item.url, language);
+      if (!pair) continue;
+      item.finalUrl = pair.sourceFinalUrl;
+      item.alternateLanguageUrl = pair.counterpart.url;
+      if (this.counterpartStatus(item, index) === 'matched') continue;
+      const target = this.planItemFromNode({ data: pair.counterpart });
+      target.missingFromIa = true;
+      verified.push(target);
+      this.addCounterpartToIndex(index, target);
+    }
+    return verified;
+  }
+
+  private saveCounterpartPlan(path: string, result: TopicIaResult, liveItems: TopicPagePlanItem[], current: ReturnType<TopicPageSectionExtractorService['extract']> | null): void {
+    const language = getUrlLang(path) ?? getUrlLang(result.rootUrl) ?? 'en';
+    const sections = result.suggestedSections.map((section) => ({
+      key: section.key,
+      items: section.nodes.map((node) => this.planItemFromNode(node)),
+    }));
+    sections.find((section) => section.key === 'notSuggested')?.items.push(...liveItems);
+    for (const section of sections) {
+      for (const item of section.items) {
+        const existing = current?.sections.get(this.sectionExtractor.normalizeUrl(item.url)) ?? current?.sections.get(this.sectionExtractor.normalizeUrl(item.finalUrl ?? ''));
+        if (!existing) continue;
+        item.currentSection = existing.section;
+        item.description = existing.description;
+      }
+    }
+    this.projectState.setTopicPagePlan(path, this.createPlan(result, language, sections, current?.isTopicPage ?? false));
+  }
+
+  private createPlan(result: TopicIaResult, sourceLanguage: 'en' | 'fr', sections: TopicPagePlanSection[], existingTopicPage: boolean): TopicPagePlan {
+    return {
       schemaVersion: 1,
       rootUrl: result.rootUrl,
       depth: result.depth,
       crawledAt: result.crawledAt,
-      sourceLanguage: /(^|\/)fr(\/|$)/i.test(path) ? 'fr' : 'en',
+      sourceLanguage,
       includeHeroImage: this.includeHeroImage(),
       includeSocialMedia: this.includeSocialMedia(),
-      existingTopicPage: this.existingTopicPage(),
+      existingTopicPage,
       visitsLoaded: result.visitsLoaded,
       breadcrumb: result.breadcrumb.map((item) => ({ ...item })),
       parentLinkFound: null,
       brokenLinks: result.brokenLinks.map((item) => ({ ...item })),
       detectedIa: result.tree.map((node) => this.storeDetectedNode(node)),
-      sections: this.suggestionTree().map((category) => ({
-        key: category.data!.sectionKey!,
-        items: (category.children ?? []).map((node) => this.planItemFromNode(node)),
-      })),
+      sections,
     };
-    this.projectState.setTopicPagePlan(path, plan);
+  }
+
+  private synchronizeCounterpartPlan(path: string, sourcePlan: TopicPagePlan): void {
+    const { counterpartPath } = this.pairedPageContext(path);
+    if (!counterpartPath) return;
+    const counterpartPlan = this.projectState.getTopicPagePlan(counterpartPath);
+    if (!counterpartPlan) return;
+
+    const available = counterpartPlan.sections.flatMap((section) => section.items.map((item) => ({ item })));
+    const used = new Set<TopicPagePlanItem>();
+    const sections = sourcePlan.sections.map((section) => ({ key: section.key, items: [] as TopicPagePlanItem[] }));
+    const unmatchedSelected: TopicPagePlanItem[] = [];
+
+    for (const sourceSection of sourcePlan.sections) {
+      const targetSection = sections.find((section) => section.key === sourceSection.key)!;
+      for (const sourceItem of sourceSection.items) {
+        const match = available.find(({ item }) => !used.has(item) && this.areCounterparts(sourceItem, item));
+        if (match) {
+          used.add(match.item);
+          targetSection.items.push(match.item);
+        } else if (sourceSection.key !== 'notSuggested') {
+          unmatchedSelected.push(sourceItem);
+        }
+      }
+    }
+
+    const notSuggested = sections.find((section) => section.key === 'notSuggested')!;
+    notSuggested.items.push(...available.filter(({ item }) => !used.has(item)).map(({ item }) => item));
+    const synchronized: TopicPagePlan = {
+      ...counterpartPlan,
+      includeHeroImage: sourcePlan.includeHeroImage,
+      includeSocialMedia: sourcePlan.includeSocialMedia,
+      sections,
+    };
+    this.projectState.setTopicPagePlan(counterpartPath, synchronized);
+    this.unmatchedSelected.set(unmatchedSelected);
+  }
+
+  private findUnmatchedSelected(sourcePlan: TopicPagePlan, counterpartPlan: TopicPagePlan): TopicPagePlanItem[] {
+    const counterpartItems = counterpartPlan.sections.flatMap((section) => section.items);
+    const counterpartIndex = this.buildCounterpartIndex(counterpartItems);
+    return sourcePlan.sections
+      .filter((section) => section.key !== 'notSuggested')
+      .flatMap((section) => section.items)
+      .filter((item) => this.counterpartStatus(item, counterpartIndex) !== 'matched');
+  }
+
+  private areCounterparts(left: TopicPagePlanItem, right: TopicPagePlanItem): boolean {
+    return this.counterpartStatus(left, this.buildCounterpartIndex([right])) === 'matched';
   }
 
   private loadSavedPlan(path: string): void {
     const plan = path ? this.projectState.getTopicPagePlan(path) : null;
     if (!plan) {
       this.result.set(null);
+      this.counterpartResult.set(null);
       this.suggestionTree.set([]);
       this.currentSections = new Map();
       this.detectedLevels = new Map();
       this.existingTopicPage.set(false);
       this.includeHeroImage.set(false);
       this.includeSocialMedia.set(false);
+      this.unmatchedSelected.set([]);
       return;
     }
 
@@ -490,7 +695,15 @@ export class TopicIaComponent {
     this.existingTopicPage.set(plan.existingTopicPage);
     this.applySuggestionStates(suggestionTree);
     this.suggestionTree.set(suggestionTree);
-    this.result.set({
+    this.result.set(this.resultFromPlan(plan, detectedTree));
+    const { counterpartPath } = this.pairedPageContext(path);
+    const counterpartPlan = counterpartPath ? this.projectState.getTopicPagePlan(counterpartPath) : null;
+    this.counterpartResult.set(counterpartPlan ? this.resultFromPlan(counterpartPlan) : null);
+    this.unmatchedSelected.set(counterpartPlan ? this.findUnmatchedSelected(plan, counterpartPlan) : []);
+  }
+
+  private resultFromPlan(plan: TopicPagePlan, detectedTree = plan.detectedIa.map((node) => this.restoreDetectedNode(node))): TopicIaResult {
+    return {
       rootUrl: plan.rootUrl,
       depth: plan.depth,
       tree: detectedTree,
@@ -507,13 +720,82 @@ export class TopicIaComponent {
             originalParent: item.originalParent,
             dropdownOptionCount: item.dropdownOptionCount,
             httpStatus: item.httpStatus,
+            alternateLanguageUrl: item.alternateLanguageUrl,
+            finalUrl: item.finalUrl,
           },
           children: [],
         })),
       })),
       visitsLoaded: plan.visitsLoaded,
       crawledAt: plan.crawledAt,
+    };
+  }
+
+  protected crawlLanguageKey(result: TopicIaResult): string {
+    return `editPages.templates.topicIa.language.${getUrlLang(result.rootUrl) === 'fr' ? 'fr' : 'en'}`;
+  }
+
+  protected missingCrawlLabelKey(node: TreeNode<TopicIaNodeData>): string {
+    if (node.data?.bilingualIssue === 'unpairable') return 'editPages.templates.topicIa.noAlternateLanguageLink';
+    return `editPages.templates.topicIa.missingFromCrawl.${node.data?.missingFromLanguage ?? 'en'}`;
+  }
+
+  protected redirectSummaryKey(): string {
+    return `editPages.templates.topicIa.redirectSummary.${this.crawlRedirectCount() === 1 ? 'one' : 'other'}`;
+  }
+
+  protected isRedirect(node: TreeNode<TopicIaNodeData>): boolean {
+    const requested = this.sectionExtractor.normalizeUrl(node.data?.url ?? '');
+    const final = this.sectionExtractor.normalizeUrl(node.data?.finalUrl ?? '');
+    return !!requested && !!final && requested !== final;
+  }
+
+  private pairedPageContext(path: string): { paths: { en: string; fr: string } | null; counterpartPath: string } {
+    const paths = this.projectState.getBothPaths(path);
+    const language = getUrlLang(path) ?? 'en';
+    return { paths, counterpartPath: paths?.[language === 'en' ? 'fr' : 'en'] ?? '' };
+  }
+
+  private countMissingCounterparts(source: TreeNode<TopicIaNodeData>[], target: TreeNode<TopicIaNodeData>[]): number {
+    const sourceItems = this.flattenDetectedTree(source)
+      .map((node) => node.data)
+      .filter(isDefined);
+    const targetIndex = this.buildDetectedCounterpartIndex(sourceItems, target);
+    return sourceItems.filter((item) => this.counterpartStatus(item, targetIndex) !== 'matched').length;
+  }
+
+  private countRedirects(nodes: TreeNode<TopicIaNodeData>[]): number {
+    let count = 0;
+    const walk = (items: TreeNode<TopicIaNodeData>[]): void => {
+      for (const node of items) {
+        if (this.isRedirect(node)) count += 1;
+        walk(node.children ?? []);
+      }
+    };
+    walk(nodes);
+    return count;
+  }
+
+  private scrollToDetectedIaIfNeeded(): void {
+    if (!this.crawlDiscrepancyCount() && !this.crawlRedirectCount()) return;
+    requestAnimationFrame(() => {
+      const heading = this.detectedIaHeading()?.nativeElement;
+      if (!heading) return;
+      heading.focus({ preventScroll: true });
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      heading.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
     });
+  }
+
+  private bilingualDisplayTree(result: TopicIaResult | null, counterpart: TopicIaResult | null): TreeNode<TopicIaNodeData>[] {
+    if (!result) return [];
+    const sourceItems = this.flattenDetectedTree(result.tree)
+      .map((node) => node.data)
+      .filter(isDefined);
+    const targetIndex = this.buildDetectedCounterpartIndex(sourceItems, counterpart?.tree ?? []);
+    const missingLanguage = getUrlLang(counterpart?.rootUrl ?? '') ?? undefined;
+    const expandAll = this.crawlDiscrepancyCount() > 0;
+    return result.tree.map((node) => this.cloneDetectedNode(node, 1, expandAll, targetIndex, missingLanguage));
   }
 
   private storeDetectedNode(node: TreeNode<TopicIaNodeData>): TopicPageDetectedNode {
@@ -524,6 +806,8 @@ export class TopicIaComponent {
       originalParent: node.data?.originalParent,
       dropdownOptionCount: node.data?.dropdownOptionCount,
       httpStatus: node.data?.httpStatus,
+      alternateLanguageUrl: node.data?.alternateLanguageUrl,
+      finalUrl: node.data?.finalUrl,
       children: (node.children ?? []).map((child) => this.storeDetectedNode(child)),
     };
   }
@@ -538,6 +822,8 @@ export class TopicIaComponent {
         originalParent: node.originalParent,
         dropdownOptionCount: node.dropdownOptionCount,
         httpStatus: node.httpStatus,
+        alternateLanguageUrl: node.alternateLanguageUrl,
+        finalUrl: node.finalUrl,
       },
       expanded: true,
       children: node.children.map((child) => this.restoreDetectedNode(child)),
@@ -575,13 +861,91 @@ export class TopicIaComponent {
     }
   }
 
-  private cloneDetectedNode(node: TreeNode<TopicIaNodeData>, level = 1): TreeNode<TopicIaNodeData> {
+  private cloneDetectedNode(
+    node: TreeNode<TopicIaNodeData>,
+    level = 1,
+    expandAll = false,
+    targetIndex: CounterpartIndex = { aliases: new Set(), alternateUrls: new Set() },
+    missingLanguage?: 'en' | 'fr',
+  ): TreeNode<TopicIaNodeData> {
+    const status = node.data ? this.counterpartStatus(node.data, targetIndex) : 'matched';
+    const hasIssue = !!missingLanguage && status !== 'matched';
     return {
       ...node,
-      data: node.data ? { ...node.data } : undefined,
-      expanded: level === 1,
-      children: (node.children ?? []).map((child) => this.cloneDetectedNode(child, level + 1)),
+      data: node.data
+        ? {
+            ...node.data,
+            missingFromLanguage: hasIssue ? missingLanguage : undefined,
+            bilingualIssue: hasIssue ? status : undefined,
+          }
+        : undefined,
+      expanded: expandAll || level === 1,
+      children: (node.children ?? []).map((child) => this.cloneDetectedNode(child, level + 1, expandAll, targetIndex, missingLanguage)),
     };
+  }
+
+  private flattenDetectedTree(nodes: TreeNode<TopicIaNodeData>[]): TreeNode<TopicIaNodeData>[] {
+    return nodes.flatMap((node) => [node, ...this.flattenDetectedTree(node.children ?? [])]);
+  }
+
+  private buildCounterpartIndex(items: BilingualLinkIdentity[]): CounterpartIndex {
+    const index: CounterpartIndex = { aliases: new Set(), alternateUrls: new Set() };
+    for (const item of items) this.addCounterpartToIndex(index, item);
+    return index;
+  }
+
+  private buildDetectedCounterpartIndex(source: TopicIaNodeData[], target: TreeNode<TopicIaNodeData>[]): CounterpartIndex {
+    const targetItems = this.flattenDetectedTree(target)
+      .map((node) => node.data)
+      .filter(isDefined);
+    const index = this.buildCounterpartIndex(targetItems);
+    const collectPublications = (items: TopicIaNodeData[]) => {
+      const publications = new Map<string, TopicIaNodeData[]>();
+      for (const item of items) {
+        const identity = this.brokenPublicationIdentity(item);
+        if (!identity) continue;
+        const samePublication = publications.get(identity) ?? [];
+        samePublication.push(item);
+        publications.set(identity, samePublication);
+      }
+      return publications;
+    };
+    const targetPublications = collectPublications(targetItems);
+    index.pairedBrokenPublications = new Set();
+    for (const [identity, items] of collectPublications(source)) {
+      const oppositeIdentity = identity.startsWith('en:') ? 'fr:' + identity.slice(3) : 'en:' + identity.slice(3);
+      if (items.length === 1 && targetPublications.get(oppositeIdentity)?.length === 1) {
+        index.pairedBrokenPublications.add(items[0]);
+      }
+    }
+    return index;
+  }
+
+  private brokenPublicationIdentity(item: TopicIaNodeData): string | undefined {
+    if (item.httpStatus !== 404 || !item.url) return undefined;
+    const match =
+      /^https:\/\/(?:www\.)?canada\.ca\/(?:en\/revenue-agency\/services\/forms-publications|fr\/agence-revenu\/services\/formulaires-publications)\/publications\/([a-z]{1,4}\d{2,6})\.html(?:[?#].*)?$/i.exec(
+        item.url,
+      );
+    const language = match && getUrlLang(item.url);
+    return language && match ? `${language}:${match[1].toLowerCase()}` : undefined;
+  }
+
+  private addCounterpartToIndex(index: CounterpartIndex, item: BilingualLinkIdentity): void {
+    for (const candidate of [item.url, item.finalUrl]) {
+      const normalized = this.sectionExtractor.normalizeUrl(candidate ?? '');
+      if (normalized) index.aliases.add(normalized);
+    }
+    const alternate = this.sectionExtractor.normalizeUrl(item.alternateLanguageUrl ?? '');
+    if (alternate) index.alternateUrls.add(alternate);
+  }
+
+  private counterpartStatus(item: BilingualLinkIdentity, counterpart: CounterpartIndex): BilingualMatchStatus {
+    const aliases = [item.url, item.finalUrl].map((candidate) => this.sectionExtractor.normalizeUrl(candidate ?? '')).filter(Boolean);
+    const alternate = this.sectionExtractor.normalizeUrl(item.alternateLanguageUrl ?? '');
+    if ((alternate && counterpart.aliases.has(alternate)) || aliases.some((alias) => counterpart.alternateUrls.has(alias))) return 'matched';
+    if (counterpart.pairedBrokenPublications?.has(item)) return 'matched';
+    return alternate || item.httpStatus !== undefined ? 'missing' : 'unpairable';
   }
 
   private suggestionBackground(node: TreeNode<TopicIaEditorNodeData>, darkMode: boolean): string | null {
@@ -599,6 +963,12 @@ export class TopicIaComponent {
   }
 }
 
+export interface TopicDraftRequest {
+  path: string;
+  html: string;
+  counterpart?: { path: string; plan: TopicPagePlan; introduction: string };
+}
+
 interface TopicIaEditorNodeData extends TopicIaNodeData {
   isRoot?: boolean;
   isCategory?: boolean;
@@ -607,6 +977,25 @@ interface TopicIaEditorNodeData extends TopicIaNodeData {
   description?: string;
   missingFromIa?: boolean;
   diffState?: 'suggested' | 'new' | 'match' | 'move' | 'remove' | 'missingIaMatch' | 'missingIaMove';
+}
+
+interface BilingualLinkIdentity {
+  url?: string;
+  finalUrl?: string;
+  alternateLanguageUrl?: string;
+  httpStatus?: number;
+}
+
+interface CounterpartIndex {
+  pairedBrokenPublications?: Set<BilingualLinkIdentity>;
+  aliases: Set<string>;
+  alternateUrls: Set<string>;
+}
+
+type BilingualMatchStatus = 'matched' | 'missing' | 'unpairable';
+
+function isDefined<T>(value: T | null | undefined): value is T {
+  return value !== null && value !== undefined;
 }
 
 const TOPIC_TREE_BACKGROUNDS_LIGHT = [

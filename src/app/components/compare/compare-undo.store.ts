@@ -5,6 +5,7 @@ import { htmlProcessingResult } from '../../services/html-normalization.service'
 export interface DiffSnapshot {
   beforeContent: htmlProcessingResult;
   afterContent: htmlProcessingResult;
+  doormatReviewSourceHash?: string;
 }
 
 export class DiffUndoStack {

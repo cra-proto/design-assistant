@@ -5,6 +5,11 @@ import { TreeNode } from 'primeng/api';
 import { UpdService } from './data-sources/upd.service';
 import { FetchService } from './fetch.service';
 
+export interface TopicIaLivePair {
+  sourceFinalUrl: string;
+  counterpart: TopicIaNodeData;
+}
+
 export interface TopicIaNodeData {
   h1: string;
   url: string;
@@ -12,6 +17,10 @@ export interface TopicIaNodeData {
   visits?: number;
   dropdownOptionCount?: number;
   httpStatus?: number;
+  alternateLanguageUrl?: string;
+  finalUrl?: string;
+  missingFromLanguage?: 'en' | 'fr';
+  bilingualIssue?: 'missing' | 'unpairable';
 }
 
 export interface TopicIaBrokenLink {
@@ -56,6 +65,8 @@ interface TopicPageMetadata {
   dropdownOptionCounts: Map<string, number>;
   dropdownOptionUrls: Set<string>;
   status: number;
+  alternateLanguageUrl?: string;
+  finalUrl: string;
 }
 
 interface TopicIaCrawlState {
@@ -69,7 +80,6 @@ interface TopicIaCrawlState {
 export class TopicIaService {
   private readonly fetchService = inject(FetchService);
   private readonly updService = inject(UpdService);
-  private readonly cache = new Map<string, TopicIaResult>();
   private readonly skipFormsAndPubs = new Set([
     'https://www.canada.ca/en/revenue-agency/services/forms-publications/forms.html',
     'https://www.canada.ca/fr/agence-revenu/services/formulaires-publications/formulaires.html',
@@ -97,15 +107,10 @@ export class TopicIaService {
         visitsLoaded: this.updService.hasData(),
         crawledAt: new Date().toISOString(),
       };
-      this.cache.set(normalizedRoot, result);
       return result;
     } finally {
       options?.onDone?.();
     }
-  }
-
-  getCachedResultFor(rootUrl: string): TopicIaResult | null {
-    return this.cache.get(this.normalizeUrl(rootUrl)) ?? null;
   }
 
   getVisitsForUrl(url: string): number | null {
@@ -139,6 +144,7 @@ export class TopicIaService {
             url,
             originalParent: parentUrl,
             httpStatus: metadata.status,
+            finalUrl: metadata.finalUrl,
           },
           expanded: false,
           children: [],
@@ -156,6 +162,8 @@ export class TopicIaService {
           url,
           originalParent: parentUrl,
           dropdownOptionCount: dropdownOptionCounts.get(this.normalizeUrl(url)),
+          alternateLanguageUrl: metadata.alternateLanguageUrl,
+          finalUrl: metadata.finalUrl,
         },
         expanded: true,
         children: [],
@@ -175,10 +183,36 @@ export class TopicIaService {
     return nodes;
   }
 
+  async verifyLiveCounterpart(url: string, language: 'en' | 'fr'): Promise<TopicIaLivePair | null> {
+    const source = await this.getPageMetadata(url);
+    if (source.status !== 200 || !source.alternateLanguageUrl) return null;
+    const target = await this.getPageMetadata(source.alternateLanguageUrl);
+    if (target.status !== 200 || !new URL(target.finalUrl).pathname.startsWith(`/${language}/`)) return null;
+    return {
+      sourceFinalUrl: source.finalUrl,
+      counterpart: {
+        url: source.alternateLanguageUrl,
+        finalUrl: target.finalUrl,
+        alternateLanguageUrl: source.finalUrl,
+        h1: target.h1 || target.finalUrl,
+        visits: this.getVisitsForUrl(target.finalUrl) ?? undefined,
+      },
+    };
+  }
+
   private async getPageMetadata(url: string): Promise<TopicPageMetadata> {
     try {
       const response = await this.fetchService.fetchContentAndStatus(url, 'prod', 1, 'none', true);
-      if (response.status !== 200) return { h1: '', breadcrumb: [], links: [], dropdownOptionCounts: new Map(), dropdownOptionUrls: new Set(), status: response.status || 0 };
+      if (response.status !== 200)
+        return {
+          h1: '',
+          breadcrumb: [],
+          links: [],
+          dropdownOptionCounts: new Map(),
+          dropdownOptionUrls: new Set(),
+          status: response.status || 0,
+          finalUrl: response.finalUrl || url,
+        };
 
       const doc = response.doc;
       const h1 = Array.from(doc.querySelectorAll('h1'))
@@ -197,6 +231,9 @@ export class TopicIaService {
         .filter((value): value is TopicIaBreadcrumbItem => !!value);
       const root = doc.querySelector('main');
       const rootUrl = new URL(response.finalUrl || url);
+      const oppositeLanguage = rootUrl.pathname.startsWith('/fr/') ? 'en' : 'fr';
+      const alternateLink = doc.querySelector(`link[rel="alternate"][hreflang|="${oppositeLanguage}"][href]`) ?? doc.querySelector(`#wb-lng a[lang|="${oppositeLanguage}"][href]`);
+      const alternateLanguageUrl = alternateLink ? (this.resolveHttpUrl(alternateLink.getAttribute('href') ?? '', response.finalUrl || url) ?? undefined) : undefined;
       const dropdownOptionCounts = new Map<string, number>();
       const dropdownOptionUrls = new Set<string>();
       root?.querySelectorAll<HTMLElement>('.wb-fieldflow').forEach((fieldflow) => {
@@ -229,9 +266,9 @@ export class TopicIaService {
           )
         : [];
 
-      return { h1, breadcrumb, links, dropdownOptionCounts, dropdownOptionUrls, status: response.status };
+      return { h1, breadcrumb, links, dropdownOptionCounts, dropdownOptionUrls, status: response.status, alternateLanguageUrl, finalUrl: response.finalUrl || url };
     } catch {
-      return { h1: '', breadcrumb: [], links: [], dropdownOptionCounts: new Map(), dropdownOptionUrls: new Set(), status: 0 };
+      return { h1: '', breadcrumb: [], links: [], dropdownOptionCounts: new Map(), dropdownOptionUrls: new Set(), status: 0, finalUrl: url };
     }
   }
 

@@ -5,7 +5,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 
 import { RadioButtonModule } from 'primeng/radiobutton';
 
-import { TopicIaComponent } from './topic-ia/topic-ia.component';
+import { TopicDraftRequest, TopicIaComponent } from './topic-ia/topic-ia.component';
 
 @Component({
   selector: 'aida-compare-templates',
@@ -16,7 +16,8 @@ import { TopicIaComponent } from './topic-ia/topic-ia.component';
 export class CompareTemplatesComponent {
   readonly sourceHtml = input('');
   readonly pagePath = input.required<string>();
-  readonly generatedHtml = output<string>();
+  readonly applyingDraft = input(false);
+  readonly generatedHtml = output<TopicDraftRequest>();
 
   protected selectedTemplate = 'topic' as const;
 }

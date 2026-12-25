@@ -157,3 +157,50 @@
 .topic-ia-broken-url {
   overflow-wrap: anywhere;
 }
+
+.topic-ia-discrepancy-pill {
+  align-items: center;
+  background: var(--p-amber-100);
+  border: 1px solid var(--p-amber-500);
+  border-radius: 9999px;
+  color: #000;
+  display: inline-flex;
+  font-size: 0.75rem;
+  font-weight: 600;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  white-space: nowrap;
+}
+
+.topic-ia-redirect-pill {
+  align-items: center;
+  background: var(--p-surface-200);
+  border-radius: 9999px;
+  color: #000;
+  display: inline-flex;
+  font-size: 0.75rem;
+  font-weight: 600;
+  gap: 0.25rem;
+  padding: 0.125rem 0.5rem;
+  white-space: nowrap;
+}
+
+.topic-ia-redirect-pill .pi {
+  color: var(--p-orange-600);
+}
+
+.topic-ia-bilingual-trees {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.topic-ia-bilingual-trees > section {
+  min-width: 0;
+}
+
+@media (max-width: 991px) {
+  .topic-ia-bilingual-trees {
+    grid-template-columns: 1fr;
+  }
+}

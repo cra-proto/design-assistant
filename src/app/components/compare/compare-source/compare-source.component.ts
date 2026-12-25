@@ -49,6 +49,8 @@ export class CompareSourceComponent implements OnDestroy {
   public readonly beforeContent = input<htmlProcessingResult | undefined>();
   public readonly afterContent = input<htmlProcessingResult | undefined>();
   public readonly canUndo = input<boolean>(false);
+  public readonly canDiscardEdits = input(false);
+  public readonly discardEditsBusy = input(false);
   public readonly jobPending = input<boolean>(false);
 
   // Adjust inputs if one is undefined so we can render page with no changes
@@ -62,6 +64,7 @@ export class CompareSourceComponent implements OnDestroy {
   }>();
   public readonly hasChanges = output<boolean>();
   public readonly undoChanges = output<void>();
+  public readonly discardEdits = output<void>();
 
   // Get DOM elements from template
   public readonly sourceContainer = viewChild<ElementRef>('sourceContainer');

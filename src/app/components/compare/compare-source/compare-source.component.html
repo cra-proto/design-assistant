@@ -19,6 +19,9 @@
         @if (canUndo()) {
           <p-button [label]="'compare.button.undo' | translate" (onClick)="undoChanges.emit()" icon="pi pi-refresh" outlined styleClass="secondary-outline" />
         }
+        @if (canDiscardEdits()) {
+          <p-button [disabled]="discardEditsBusy() || editing()" [label]="'compare.button.discardEdits' | translate" (onClick)="discardEdits.emit()" icon="pi pi-trash" outlined severity="danger" />
+        }
       </div>
     } @else {
       <div class="flex flex-row gap-1 align-items-center">
@@ -32,6 +35,9 @@
         />
         @if (canUndo()) {
           <p-button [label]="'compare.button.undo' | translate" (onClick)="undoChanges.emit()" icon="pi pi-refresh" outlined styleClass="secondary-outline" />
+        }
+        @if (canDiscardEdits()) {
+          <p-button [disabled]="discardEditsBusy() || editing()" [label]="'compare.button.discardEdits' | translate" (onClick)="discardEdits.emit()" icon="pi pi-trash" outlined severity="danger" />
         }
         <p-button
           [icon]="copying() ? 'pi pi-checkmark' : 'pi pi-clipboard'"
