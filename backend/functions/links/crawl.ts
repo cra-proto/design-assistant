@@ -1,7 +1,7 @@
 import { PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import * as cheerio from 'cheerio';
-import { batchWrite, CRAWL_VERSION, CrawlJob, db, langOf, LinkKind, LINKS, LinkTarget, normalizePath, outgoingEdges, PAGES, PageStatus, pagePk, parseLink } from './shared';
+import { batchWrite, CRAWL_VERSION, CrawlJob, db, langOf, LinkKind, LINKS, LinkTarget, normalizePath, outgoingEdges, outgoingKeys, PAGES, PageStatus, pagePk, parseLink } from './shared';
 
 const MAX_TEXT_LENGTH = 200;
 const MAX_LINKS_PER_EDGE = 20;
@@ -101,13 +101,15 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
   const notFound = res.status === 404 || res.status === 410 || new URL(res.url).pathname.endsWith('/404.html');
   if (source === 'check') return check(path, res, notFound, referrerCount);
   if (notFound) {
+    const stale = await outgoingKeys(path);
+    await batchWrite(LINKS, stale.map((e) => ({ DeleteRequest: { Key: { fromPath: e.fromPath, kindTo: e.kindTo } } })));
     await db.send(
       new PutCommand({
         TableName: PAGES,
         Item: { pk: pagePk(path), path, lang: langOf(path), lastmod, lastCrawled: new Date().toISOString(), status: 'notFound', source, crawlVersion: CRAWL_VERSION },
       }),
     );
-  return;
+    return;
   }
   // For redirected pages, get the content via the jcr:content.html link
   const finalPath = normalizePath(res.url);

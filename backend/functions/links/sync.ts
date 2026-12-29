@@ -76,7 +76,7 @@ export const handler = async () => {
   // 1 = new, changed, or reappeared; 2 = recrawl for new fields or a noindex page; 0 = up to date
   const sitemapPriority = (path: string, entry: CrawlJob): number => {
     const page = known.get(path);
-    if (!page || (page.status !== 'published' && page.status !== 'redirected') || page.lastmod !== entry.lastmod) return 1;
+    if (!page || (page.status !== 'published' && page.status !== 'redirected' && page.status !== 'notFound') || page.lastmod !== entry.lastmod) return 1;
     return page.crawlVersion !== CRAWL_VERSION ? 2 : 0;
   };
 
