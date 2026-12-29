@@ -5,7 +5,7 @@ export type PriceTier = '$' | '$$' | '$$$' | '$$$$';
 
 export const AI_FREE_MODELS = ['nvidia/nemotron-3-ultra-550b-a55b:free', 'openrouter/free', 'nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3.5-super-vl:free'] as const;
 
-export const AI_DEFAULT_MODEL = 'google/gemini-3.1-flash-lite' satisfies AiFreeModelOptions | AiPaidModelOptions;
+export const AI_DEFAULT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free' satisfies AiFreeModelOptions;
 export const AI_ALERT_TRANSLATION_MODEL = 'openrouter/free' satisfies AiFreeModelOptions;
 
 export const AI_PAID_MODELS = [
