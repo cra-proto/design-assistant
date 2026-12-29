@@ -14,7 +14,6 @@ interface PageRow {
   status?: PageStatus;
   crawlVersion?: number;
   source?: PageSource;
-  pairPath?: string;
 }
 
 async function readSitemap(url: string): Promise<CrawlJob[]> {
@@ -31,7 +30,7 @@ async function readSitemap(url: string): Promise<CrawlJob[]> {
 async function scanPages(): Promise<PageRow[]> {
   return (await scanAll({
     TableName: PAGES,
-    ProjectionExpression: '#p, lastmod, #s, crawlVersion, #src, pairPath',
+    ProjectionExpression: '#p, lastmod, #s, crawlVersion, #src',
     ExpressionAttributeNames: { '#p': 'path', '#s': 'status', '#src': 'source' },
   })) as PageRow[];
 }
@@ -77,14 +76,14 @@ export const handler = async () => {
   // 1 = new, changed, or reappeared; 2 = recrawl for new fields or a noindex page; 0 = up to date
   const sitemapPriority = (path: string, entry: CrawlJob): number => {
     const page = known.get(path);
-    if (!page || page.status !== 'published' || page.lastmod !== entry.lastmod) return 1;
-    return page.crawlVersion !== CRAWL_VERSION && !(page.crawlVersion === 2 && page.pairPath) ? 2 : 0;
+    if (!page || (page.status !== 'published' && page.status !== 'redirected') || page.lastmod !== entry.lastmod) return 1;
+    return page.crawlVersion !== CRAWL_VERSION ? 2 : 0;
   };
 
   // Noindex pages are only re-queued when they change, so dead links (notFound) aren't refetched every night
   const noindexPriority = (path: string, entry: CrawlJob): number => {
     const page = known.get(path);
-    const changed = !page || (page.status !== 'published' && page.status !== 'notFound') || page.lastmod !== entry.lastmod || page.crawlVersion !== CRAWL_VERSION && !(page.crawlVersion === 2 && page.pairPath);
+    const changed = !page || (page.status !== 'published' && page.status !== 'notFound' && page.status !== 'redirected') || page.lastmod !== entry.lastmod || page.crawlVersion !== CRAWL_VERSION;
     return changed ? 2 : 0;
   };
 
