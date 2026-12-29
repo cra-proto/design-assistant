@@ -18,7 +18,7 @@ function linkText(el: cheerio.Cheerio<any>): string {
   let text = el.text();
   if (!text.trim()) text = el.find('img[alt]').first().attr('alt') ?? '';
   return text
-    .replace(/[­​-‍﻿]/g, '')
+    .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MAX_TEXT_LENGTH);
@@ -51,7 +51,7 @@ export function extractEdges($: cheerio.CheerioAPI, path: string, base: string):
   const edges = new Map<string, Edge>();
   const collect = (selector: string, kind: LinkKind) =>
     $(selector).each((i, a) => {
-      const parsed = parseLink($(a).attr('href') ?? '', base)
+      const parsed = parseLink($(a).attr('href') ?? '', base);
       if (!parsed || parsed.path === path) return;
       const key = `${kind}#${parsed.path}`;
       const edge = edges.get(key) ?? { kind, toPath: parsed.path, links: [], position: kind === 'breadcrumb' ? i : undefined };
@@ -72,8 +72,6 @@ const sameEdge = (old: Record<string, any>, edge: Edge) => {
   const b = edge.links.map(linkKey);
   return old.position === edge.position && a.length === b.length && a.every((k, i) => k === b[i]);
 };
-
-const sameTexts = (a: string[], b: string[]) => a.length === b.length && a.every((t, i) => t === b[i]);
 
 /** Classifies a link target that isn't in the sitemap or noindex list. Update (not Put) keeps unpublishedAt. */
 async function check(path: string, res: Response, notFound: boolean, referrerCount = 0): Promise<void> {
@@ -102,7 +100,7 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
   const res = await fetch(loc);
   const notFound = res.status === 404 || res.status === 410 || new URL(res.url).pathname.endsWith('/404.html');
   if (source === 'check') return check(path, res, notFound, referrerCount);
-  if (notFound && source === 'noindex') {
+  if (notFound) {
     await db.send(
       new PutCommand({
         TableName: PAGES,
@@ -110,9 +108,13 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
       }),
     );
   return;
-}
-  if (!res.ok) throw new Error(`${res.status} ${loc}`);
-  const $ = cheerio.load(await res.text());
+  }
+  // For redirected pages, get the content via the jcr:content.html link
+  const finalPath = normalizePath(res.url);
+  const redirectTo = !notFound && res.redirected && finalPath !== path ? (finalPath ?? res.url) : undefined;
+  if (!redirectTo && !res.ok) throw new Error(`${res.status} ${loc}`);
+  const pageRes = redirectTo ? await fetch(loc.replace(/\.html$/i, '/jcr:content.html')) : res;
+  const $ = cheerio.load(pageRes.ok ? await pageRes.text() : ''); // empty when jcr:content isn't available!
   const noindex = /noindex/i.test($('meta[name="robots"]').attr('content') ?? '');
   const { h1, doubleH1 } = extractH1($);
   const lang = langOf(path);
@@ -141,7 +143,7 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
   const parentPath = lastCrumb ? (normalizePath($(lastCrumb).attr('href') ?? '', loc) ?? undefined) : undefined;
 
   // Only write the difference against the stored edges
- const existing = new Map((await outgoingEdges(path)).map((e) => [e.kindTo as string, e]));
+  const existing = new Map((await outgoingEdges(path)).map((e) => [e.kindTo as string, e]));
   const requests = [
     ...[...existing.keys()]
       .filter((kindTo) => !edges.has(kindTo))
@@ -169,10 +171,17 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
 
   // Written last: if anything above fails, lastmod isn't stored and the next sync re-queues the page.
   // A full Put also drops unpublishedAt/unpublishedPk when a page reappears.
+  const now = new Date().toISOString();
   await db.send(
     new PutCommand({
       TableName: PAGES,
-      Item: { pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: new Date().toISOString(), status: 'published', source, noindex, crawlVersion: CRAWL_VERSION, orphanPk: referred.Items?.length ? undefined : 'ORPHAN' },
+      Item: {
+        pk: pagePk(path), path, lang, pairPath, parentPath, h1, doubleH1, lastmod, lastCrawled: now,
+        status: redirectTo ? 'redirected' : 'published', source, noindex, crawlVersion: CRAWL_VERSION,
+        ...(redirectTo
+          ? { redirectTo, lastChecked: now, problemPk: 'PROBLEM', referrerCount: 0 }
+          : { orphanPk: referred.Items?.length ? undefined : 'ORPHAN' }),
+      },
     }),
   );
 }

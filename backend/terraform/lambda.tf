@@ -766,7 +766,8 @@ resource "aws_iam_role_policy" "links_api_policy" {
         Action = [
           "dynamodb:GetItem",
           "dynamodb:BatchGetItem",
-          "dynamodb:Query"
+          "dynamodb:Query",
+          "dynamodb:Scan"
         ]
         Resource = [
           aws_dynamodb_table.pages.arn,

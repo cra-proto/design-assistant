@@ -1,4 +1,4 @@
-import { BatchGetCommand, GetCommand, QueryCommand, QueryCommandInput } from '@aws-sdk/lib-dynamodb';
+import { BatchGetCommand, GetCommand, QueryCommand, QueryCommandInput, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from 'aws-lambda';
 import { db, LinkKind, LINKS, LinkTarget, normalizePath, PAGES, pagePk, queryAll, TASKS  } from './shared';
 
@@ -27,6 +27,7 @@ export interface Referrer {
   texts: string[]; // old version: array of link text used by the referring page
   links: LinkTarget[]; // new version: array of link text, anchors, and query strings
   position?: number;
+  fromState: TargetState; // status of the referring page, 'published', 'redirected' etc.
 }
 
 export interface OutgoingLink {
@@ -68,16 +69,16 @@ export interface PageTask {
 
 export class BadRequestError extends Error {}
 
-/** Every key attribute in all 3 tables is a string, so a cursor is a base64url JSON object of strings.
+/** Most key attributes are strings (except referrerCount in the problems GSI), so a cursor is a base64url JSON object of strings or numbers.
   * DynamoDB rejects a key outside the query's own partition, so a tampered cursor can't read other data.
   */
 const encodeCursor = (key?: Record<string, any>) => (key ? Buffer.from(JSON.stringify(key)).toString('base64url') : undefined);
 
-function decodeCursor(cursor?: string): Record<string, string> | undefined {
+function decodeCursor(cursor?: string): Record<string, string | number> | undefined {
   if (!cursor) return undefined;
   try {
     const key = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf-8'));
-    if (key && typeof key === 'object' && !Array.isArray(key) && Object.values(key).every((v) => typeof v === 'string')) return key;
+    if (key && typeof key === 'object' && !Array.isArray(key) && Object.values(key).every((v) => typeof v === 'string' || typeof v === 'number')) return key;
   } catch {
     // fall through
   }
@@ -131,7 +132,7 @@ const toPageItems = (page: Paged<Record<string, any>>) => ({ ...page, items: pag
 
 /** Every page under a path (at any depth). Includes unpublished pages so filter on status! */
 export async function getChildren(path: string, cursor?: string) {
-    return toPageItems(await queryPage({
+  return toPageItems(await queryPage({
     TableName: PAGES,
     KeyConditionExpression: 'pk = :pk AND begins_with(#p, :prefix)',
     ExpressionAttributeNames: { '#p': 'path' },
@@ -187,14 +188,32 @@ export async function getOrphans(cursor?: string) {
  ********** LINKS LOOKUP FUNCTIONS ******************************
  ****************************************************************/
 
- /** Reads new `links` items and old `texts`-only items for compatability during update */
+ /** Reads new `links` items and old `texts`-only items for compatibility during update */
 const toLinks = (i: Record<string, any>): LinkTarget[] => i.links ?? ((i.texts ?? []) as string[]).map((text) => ({ text }));
 const toTexts = (links: LinkTarget[]) => [...new Set(links.map((l) => l.text))];
 
+/** Page status for each path (missing = not in the pages table) */
+async function getStatuses(paths: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(paths)];
+  const status = new Map<string, string>();
+  for (let i = 0; i < unique.length; i += 100) {
+    let keys: Record<string, any>[] = unique.slice(i, i + 100).map((p) => ({ pk: pagePk(p), path: p }));
+    while (keys.length) {
+      const response = await db.send(
+        new BatchGetCommand({
+          RequestItems: { [PAGES]: { Keys: keys, ProjectionExpression: '#p, #s', ExpressionAttributeNames: PAGE_NAMES } },
+        }),
+      );
+      for (const item of response.Responses?.[PAGES] ?? []) status.set(item.path, item.status);
+      keys = response.UnprocessedKeys?.[PAGES]?.Keys ?? [];
+    }
+  }
+  return status;
+}
 
 /** Referring links for a given path. Defaults to `['main']` but can include both `['main', 'breadcrumb']`. Unpublished pages are not included since their outgoing links are removed. */
 export async function getReferrers(path: string, kinds: LinkKind[] = ['main'], cursor?: string): Promise<Paged<Referrer>> {
-   const wanted = LINK_KINDS.filter((k) => kinds.includes(k));
+  const wanted = LINK_KINDS.filter((k) => kinds.includes(k));
   if (!wanted.length) return { items: [] };
   const everyKind = wanted.length === LINK_KINDS.length;
   const page = await queryPage(
@@ -206,17 +225,19 @@ export async function getReferrers(path: string, kinds: LinkKind[] = ['main'], c
     },
     cursor,
   );
+  const fromOf = (i: Record<string, any>) => (i.kindFrom as string).slice((i.kindFrom as string).indexOf('#') + 1);
+  const status = await getStatuses(page.items.map(fromOf));
   return {
     items: page.items.map((i) => {
       const kindFrom = i.kindFrom as string;
-      const split = kindFrom.indexOf('#');
       const links = toLinks(i);
       return {
-        kind: kindFrom.slice(0, split) as LinkKind,
-        fromPath: kindFrom.slice(split + 1),
+        kind: kindFrom.slice(0, kindFrom.indexOf('#')) as LinkKind,
+        fromPath: fromOf(i),
         texts: toTexts(links),
         links,
         position: i.position as number | undefined,
+        fromState: (status.get(fromOf(i)) ?? 'notInSitemap') as TargetState,
       };
     }),
     nextCursor: page.nextCursor,
@@ -230,22 +251,7 @@ export async function getOutgoing(path: string, cursor?: string): Promise<Paged<
     cursor,
   );
   const edges = page.items;
-
-  const targets = [...new Set(edges.map((e) => e.toPath as string))];
-  const status = new Map<string, string>();
-  for (let i = 0; i < targets.length; i += 100) {
-    let keys: Record<string, any>[] = targets.slice(i, i + 100).map((p) => ({ pk: pagePk(p), path: p }));
-    while (keys.length) {
-      const response = await db.send(
-        new BatchGetCommand({
-          RequestItems: { [PAGES]: { Keys: keys, ProjectionExpression: '#p, #s', ExpressionAttributeNames: PAGE_NAMES } },
-        }),
-      );
-      for (const item of response.Responses?.[PAGES] ?? []) status.set(item.path, item.status);
-      keys = response.UnprocessedKeys?.[PAGES]?.Keys ?? [];
-    }
-  }
-
+  const status = await getStatuses(edges.map((e) => e.toPath as string));
   return {
     items: edges.map((e) => {
     const links = toLinks(e);
@@ -260,6 +266,89 @@ export async function getOutgoing(path: string, cursor?: string): Promise<Paged<
   }),
     nextCursor: page.nextCursor,
   };
+}
+
+/****************************************************************
+ ********** LINK TEXT LOOKUP FUNCTIONS **************************
+ ****************************************************************/
+
+const SCAN_BUDGET_MS = 20_000; // must be under the 30s Lambda timeout (the frontend can continue scanning with the cursor)
+const MAX_HITS = 5000; // keeps it under the 6MB limit
+const MAX_TEXTS = 20000; // unique texts per counts response, keeps it under the 6MB limit
+const MAX_TEXT_QUERY = 200;
+const TEXT_MATCHES = ['contains', 'startsWith', 'endsWith', 'exact'] as const;
+export type TextMatch = (typeof TEXT_MATCHES)[number];
+
+export interface LinkTextHit {
+  fromPath: string;
+  dest: string; // toPath plus #anchor
+  text: string;
+}
+
+export interface TextCount {
+  text: string; // lowercased, whitespace normalized
+  count: number; // page + destination pairs using this text
+}
+
+const normText = (text: string) => text.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+
+/** Scans <main> links in chunks until the table ends, the time budget runs out, or stop() is true */
+async function scanMainLinks(cursor: string | undefined, onEdge: (edge: Record<string, any>) => void, stop: () => boolean): Promise<string | undefined> {
+  const started = Date.now();
+  let key: Record<string, any> | undefined = decodeCursor(cursor);
+  do {
+    const res = await db.send(
+      new ScanCommand({
+        TableName: LINKS,
+        ProjectionExpression: 'fromPath, toPath, links, texts',
+        FilterExpression: 'begins_with(kindTo, :k)',
+        ExpressionAttributeValues: { ':k': 'main#' },
+        ExclusiveStartKey: key,
+      }),
+    );
+    for (const edge of res.Items ?? []) onEdge(edge);
+    key = res.LastEvaluatedKey;
+  } while (key && !stop() && Date.now() - started < SCAN_BUDGET_MS);
+  return encodeCursor(key);
+}
+
+/** <main> links whose text matches q (case and whitespace insensitive) */
+export async function searchLinkText(q: string, match: TextMatch, cursor?: string): Promise<Paged<LinkTextHit>> {
+  const needle = normText(q);
+  const test: Record<TextMatch, (t: string) => boolean> = {
+    contains: (t) => t.includes(needle),
+    startsWith: (t) => t.startsWith(needle),
+    endsWith: (t) => t.endsWith(needle),
+    exact: (t) => t === needle,
+  };
+  const items: LinkTextHit[] = [];
+  const nextCursor = await scanMainLinks(
+    cursor,
+    (edge) => {
+      for (const link of toLinks(edge)) {
+        if (test[match](normText(link.text))) {
+          items.push({ fromPath: edge.fromPath, dest: edge.toPath + (link.hash ? `#${link.hash}` : ''), text: link.text });
+        }
+      }
+    },
+    () => items.length >= MAX_HITS,
+  );
+  return { items, nextCursor };
+}
+
+/** Partial counts per link text; the frontend merges the pages */
+export async function countLinkTexts(cursor?: string): Promise<Paged<TextCount>> {
+  const counts = new Map<string, number>();
+  const nextCursor = await scanMainLinks(
+    cursor,
+    (edge) => {
+      for (const text of new Set(toLinks(edge).map((l) => normText(l.text)).filter(Boolean))) {
+        counts.set(text, (counts.get(text) ?? 0) + 1);
+      }
+    },
+    () => counts.size >= MAX_TEXTS,
+  );
+  return { items: [...counts].map(([text, count]) => ({ text, count })), nextCursor };
 }
 
 /****************************************************************
@@ -352,12 +441,14 @@ export async function getPageTasks(path: string): Promise<PageTask[]> {
 
 /******************************************************************
 * HTTP handler
+* GET ?lookup=counts&path=/en/... (counts only)
 * GET ?lookup=referrers&kinds=main|breadcrumb&path=/en/...
 * GET ?lookup=pair|children|outgoing&path=/en/...
 * GET ?lookup=unpublished
 * GET ?lookup=problems
 * GET ?lookup=orphans
-* GET ?lookup=counts&path=/en/...   (counts only)
+* GET ?lookup=linkText&q=click%20here&match=contains|startsWith|endsWith|exact
+* GET ?lookup=linkTextCounts
 * POST {"paths": [...]} (up to MAX_BATCH) -> counts for each path
 * GET ?lookup=tasks
 * GET ?lookup=taskPages&taskId=123
@@ -365,7 +456,7 @@ export async function getPageTasks(path: string): Promise<PageTask[]> {
 * POST {"lookup": "pageTasks", "paths": [...]} -> tasks for each path
 ******************************************************************/
 
-const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'problems', 'orphans', 'tasks', 'taskPages', 'pageTasks'] as const;
+const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'problems', 'orphans', 'linkText', 'linkTextCounts', 'tasks', 'taskPages', 'pageTasks'] as const;
 type Lookup = (typeof LOOKUPS)[number];
 const MAX_BATCH = 100;
 
@@ -432,7 +523,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
   if (method === 'POST') return batchLookup(event);
   if (method !== 'GET') return json(405, { error: 'Method not allowed' });
 
-  const { lookup, path: rawPath, kinds, cursor, taskId } = event.queryStringParameters ?? {};
+  const { lookup, path: rawPath, kinds, cursor, taskId, q, match } = event.queryStringParameters ?? {};
   if (!lookup || !(LOOKUPS as readonly string[]).includes(lookup)) {
     return json(400, { error: `lookup must be one of: ${LOOKUPS.join(', ')}` });
   }
@@ -442,11 +533,19 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     if (type === 'unpublished') return json(200, await getUnpublished(cursor));
     if (type === 'problems') return json(200, await getProblems(cursor));
     if (type === 'orphans') return json(200, await getOrphans(cursor));
+    if (type === 'linkText') {
+      const text = (q ?? '').trim();
+      if (text.length < 3 || text.length > MAX_TEXT_QUERY) return json(400, { error: `q must be 3-${MAX_TEXT_QUERY} characters` });
+      const mode = (match ?? 'contains') as TextMatch;
+      if (!TEXT_MATCHES.includes(mode)) return json(400, { error: `match must be one of: ${TEXT_MATCHES.join(', ')}` });
+      return json(200, await searchLinkText(text, mode, cursor));
+    }
+    if (type === 'linkTextCounts') return json(200, await countLinkTexts(cursor));
     if (type === 'tasks') return json(200, await getTasks(cursor));
     if (type === 'taskPages') {
-    if (!taskId || !/^\d+$/.test(taskId)) return json(400, { error: 'taskId must be a number' });
-    return json(200, await getTaskPages(taskId, cursor));
-  }
+      if (!taskId || !/^\d+$/.test(taskId)) return json(400, { error: 'taskId must be a number' });
+      return json(200, await getTaskPages(taskId, cursor));
+    }
 
     // Accepts a full URL or a path; anything that isn't a www.canada.ca link is rejected
     const path = rawPath ? normalizePath(rawPath) : null;
