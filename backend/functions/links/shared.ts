@@ -1,10 +1,14 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { BatchWriteCommand, DynamoDBDocumentClient, QueryCommand, QueryCommandInput, ScanCommand, ScanCommandInput } from '@aws-sdk/lib-dynamodb';
 import { SendMessageBatchCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { Agent, setGlobalDispatcher } from 'undici';
 
 export const db = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
   marshallOptions: { removeUndefinedValues: true },
 });
+
+// Node 26's fetch can use HTTP/2, which fails on Canada.ca. Use HTTP/1.1 instead.
+setGlobalDispatcher(new Agent({ allowH2: false }));
 
 /** Increase when crawl.ts starts storing new fields, so sync.ts recrawls every page once */
 export const CRAWL_VERSION = 4;
