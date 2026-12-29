@@ -53,8 +53,6 @@ export class TopicIaComponent {
   private loadedPagePath = '';
 
   private markDynamicTranslations(): void {
-    marker('editPages.templates.topicIa.language.en');
-    marker('editPages.templates.topicIa.language.fr');
     marker('editPages.templates.topicIa.missingFromCrawl.en');
     marker('editPages.templates.topicIa.missingFromCrawl.fr');
     marker('editPages.templates.topicIa.noAlternateLanguageLink');
@@ -732,7 +730,7 @@ export class TopicIaComponent {
   }
 
   protected crawlLanguageKey(result: TopicIaResult): string {
-    return `editPages.templates.topicIa.language.${getUrlLang(result.rootUrl) === 'fr' ? 'fr' : 'en'}`;
+    return getUrlLang(result.rootUrl) === 'fr' ? 'common.language.french' : 'common.language.english';
   }
 
   protected missingCrawlLabelKey(node: TreeNode<TopicIaNodeData>): string {

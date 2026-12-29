@@ -661,8 +661,6 @@
 	"editPages.templates.topicIa.instructions.step2": "Rearrange the pages to create your topic page structure, then select <strong>Generate Topic Page Draft</strong>",
 	"editPages.templates.topicIa.instructions.step3": "After the draft is created, switch to the <strong>Web page</strong> tab to review the generated page and accept or reject tracked changes",
 	"editPages.templates.topicIa.instructions.step4": "If you also want to generate doormat text, open the <strong>AI options</strong> drawer, select <strong>Doormats</strong> and then select <strong>Send to GenAI</strong>",
-	"editPages.templates.topicIa.language.en": "English",
-	"editPages.templates.topicIa.language.fr": "French",
 	"editPages.templates.topicIa.legend.label": "Colour legend",
 	"editPages.templates.topicIa.legend.moved": "Moved",
 	"editPages.templates.topicIa.legend.new": "Added",

@@ -661,8 +661,6 @@
 	"editPages.templates.topicIa.instructions.step2": "Réorganisez les pages pour créer la structure de votre page thématique, puis sélectionnez <strong>Générer l'ébauche de la page thématique</strong>",
 	"editPages.templates.topicIa.instructions.step3": "Une fois l'ébauche créée, passez à l'onglet <strong>Page Web</strong> pour examiner la page générée et accepter ou refuser les modifications suivies",
 	"editPages.templates.topicIa.instructions.step4": "Si vous souhaitez également générer le texte des tuiles de navigation, ouvrez le panneau <strong>Options d'IA</strong>, sélectionnez <strong>Tuiles de navigation</strong>, puis sélectionnez <strong>Envoyer à l'IA générative</strong>",
-	"editPages.templates.topicIa.language.en": "Anglais",
-	"editPages.templates.topicIa.language.fr": "Français",
 	"editPages.templates.topicIa.legend.label": "Légende des couleurs",
 	"editPages.templates.topicIa.legend.moved": "Déplacée",
 	"editPages.templates.topicIa.legend.new": "Ajoutée",
