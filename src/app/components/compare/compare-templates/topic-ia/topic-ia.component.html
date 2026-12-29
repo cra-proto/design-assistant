@@ -154,13 +154,24 @@
       </ng-template>
     </p-tree>
 
-    <div class="flex flex-row flex-wrap justify-content-end align-items-center gap-3 mt-3">
-      <div class="flex align-items-center gap-2">
-        <p-checkbox [binary]="true" [ngModel]="includeHeroImage()" (ngModelChange)="updateIncludeHeroImage($event)" inputId="topic-ia-include-hero-image" />
-        <label for="topic-ia-include-hero-image">{{ 'editPages.templates.topicIa.includeTopBannerImage' | translate }}</label>
+    <div class="flex flex-row flex-wrap justify-content-end align-items-end gap-3 mt-3">
+      <fieldset class="border-1 surface-border border-round px-3 pb-2 m-0">
+        <legend class="font-semibold px-1 mb-2">{{ 'editPages.templates.topicIa.includeOptionalComponents' | translate }}</legend>
+        <div class="flex flex-row flex-wrap align-items-center gap-3">
+          <div class="flex align-items-center gap-2">
+            <p-checkbox [binary]="true" [ngModel]="includeHeroImage()" (ngModelChange)="updateIncludeHeroImage($event)" inputId="topic-ia-include-hero-image" />
+            <label for="topic-ia-include-hero-image">{{ 'editPages.templates.topicIa.topBannerImage' | translate }}</label>
+          </div>
+          <div class="flex align-items-center gap-2">
+            <p-checkbox [binary]="true" [ngModel]="includeSocialMedia()" (ngModelChange)="updateIncludeSocialMedia($event)" inputId="topic-ia-include-social-media" />
+            <label for="topic-ia-include-social-media">{{ 'editPages.templates.topicIa.socialMedia' | translate }}</label>
+          </div>
+        </div>
+      </fieldset>
+      <div class="flex flex-row flex-wrap align-items-center justify-content-end gap-3">
+        <p-button [disabled]="!sourceHtml()" [label]="'editPages.templates.topicIa.generate' | translate" [loading]="generating()" (onClick)="generateTopicPage()" icon="pi pi-file-edit" />
+        <p-button [disabled]="loading() || generating()" [label]="'problems.clearResults' | translate" (onClick)="clearResults()" icon="pi pi-trash" severity="secondary" />
       </div>
-      <p-button [disabled]="loading() || generating()" [label]="'problems.clearResults' | translate" (onClick)="clearResults()" icon="pi pi-trash" severity="secondary" />
-      <p-button [disabled]="!sourceHtml()" [label]="'editPages.templates.topicIa.generate' | translate" [loading]="generating()" (onClick)="generateTopicPage()" icon="pi pi-file-edit" />
     </div>
 
     <h2>{{ 'editPages.templates.topicIa.detectedStructure' | translate }}</h2>

@@ -27,7 +27,8 @@ import { SignInService } from '../../../../services/github/sign-in.service';
 import { StyleCardService } from '../../../../services/style-card.service';
 import { UserSettingsService } from '../../../../services/user-settings.service';
 
-import { OutputKey, PagePromptKey, ProblemPromptKey, PromptConfig, RoleKey, RubricKey, SkillPromptConfig, SkillPromptKey, ToolsPromptKey } from '../../../../common/prompts/prompt.model';
+import { OutputKey, PagePromptKey, ProblemsPromptKey, PromptConfig, RoleKey, RubricKey, SkillPromptKey, ToolsPromptKey } from '../../../../common/prompts/_prompt.enum';
+import { SkillPromptConfig } from '../../../../common/prompts/_prompt.model';
 
 import { PagePrompts } from '../../../../common/prompts/page.prompts';
 import { ProblemPrompts } from '../../../../common/prompts/problems.prompts';
@@ -196,10 +197,10 @@ export class PromptEditorBackupComponent {
     promptText: PagePrompts[PagePromptKey[enumKey as keyof typeof PagePromptKey]],
   }));
 
-  problemPrompts: PromptEntry[] = Object.keys(ProblemPromptKey).map((enumKey) => ({
+  problemPrompts: PromptEntry[] = Object.keys(ProblemsPromptKey).map((enumKey) => ({
     enumKey,
-    translationKey: ProblemPromptKey[enumKey as keyof typeof ProblemPromptKey],
-    promptText: ProblemPrompts[ProblemPromptKey[enumKey as keyof typeof ProblemPromptKey]],
+    translationKey: ProblemsPromptKey[enumKey as keyof typeof ProblemsPromptKey],
+    promptText: ProblemPrompts[ProblemsPromptKey[enumKey as keyof typeof ProblemsPromptKey]],
   }));
 
   skillPrompts: PromptEntry[] = Object.keys(SkillPromptKey).map((enumKey) => ({

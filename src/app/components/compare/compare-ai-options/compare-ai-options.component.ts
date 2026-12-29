@@ -21,7 +21,7 @@ import { CompareAiService } from '../compare-ai.service';
 
 import { AI_FREE_MODELS, AI_PAID_MODELS } from '../../../common/ai-models.config';
 
-import { PagePromptKey } from '../../../common/prompts/prompt.model';
+import { PagePromptKey, PromptConfig } from '../../../common/prompts/_prompt.enum';
 
 import { environment } from '../../../../environments/environment';
 import { PagePrompts } from '../../../common/prompts/page.prompts';
@@ -65,11 +65,11 @@ export class CompareAiOptionsComponent {
   protected get prompts(): MenuItem[] {
     return Object.keys(PagePromptKey)
       .map((enumKey) => ({ enumKey, value: PagePromptKey[enumKey as keyof typeof PagePromptKey] }))
-      .filter(({ value }) => !this.prod || PagePrompts[value].available)
+      .filter(({ value }) => !this.prod || (PagePrompts[value] as PromptConfig).available)
       .map(({ enumKey, value }) => ({
         label: this.translate.instant(value),
         value: enumKey,
-        styleClass: !PagePrompts[value].available ? 'text-red' : '',
+        styleClass: !(PagePrompts[value] as PromptConfig).available ? 'text-red' : '',
       }));
   }
 

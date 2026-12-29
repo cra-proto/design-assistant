@@ -1,6 +1,6 @@
-import { OutputKey, PromptConfig, RoleKey, RubricKey, ToolsPromptKey } from './prompt.model';
+import { OutputKey, PromptConfig, RoleKey, RubricKey, ToolsPromptKey } from './_prompt.enum';
 
-export const ToolsPrompts: Record<ToolsPromptKey, PromptConfig> = {
+export const ToolsPrompts = {
   [ToolsPromptKey.Metadata]: {
     role: RoleKey.SeoExpert,
     task: 'Generate a new SEO meta description and a list of target keywords for a webpage in both English and French. The French and English versions should be closely aligned in meaning but localized appropriately, not just translated word-for-word.',
@@ -82,11 +82,13 @@ Preserve HTML tags and attributes, URLs, code, placeholders, CSS classes, ARIA a
   },
   [ToolsPromptKey.LinkText]: {
     role: RoleKey.None,
-    task: `You judge if a link label matches its destination page.
-Use ONLY the provided extracted fields (h1,h2,h3, meta description,bodyPreview).
+    task: `You judge if a link label matches where the link takes the user.
+Use ONLY the provided destContext fields: title and intro.
+When destContext.source is "canada", title is the page's H1 and intro is its lead paragraph: judge the label against the page as a whole.
+When destContext.source is "anchor", the link points to a section of the page: title is that section's heading and intro is its first paragraph. Judge the label against that section, not the whole page.
 Consider abbreviations and synonyms.`,
     rubric: [RubricKey.NoCommentary],
     output: OutputKey.Json,
-    jsonSchema: `{"verdict":"match|mismatch|uncertain","confidence":0..1}`,
+    jsonSchema: `{"verdict":"match|mismatch|uncertain","confidence":0..1,"rationale":"one short sentence"}`,
   },
-};
+} satisfies Record<ToolsPromptKey, PromptConfig>;

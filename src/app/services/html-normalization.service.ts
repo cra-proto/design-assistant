@@ -503,7 +503,7 @@ export class HtmlNormalizationService {
     const dateModifiedLabel = lang === 'fr' ? 'Date de modification :' : 'Date modified:';
 
     doc.querySelectorAll('gcds-date-modified').forEach((el) => {
-      const date = el.textContent?.trim();
+      const date = el.textContent?.replace(/^(?:(?:Date modified|Date de modification)\s*:?\s*)+/i, '').trim();
       if (!date) return;
       el.textContent = `${dateModifiedLabel} ${date}`;
     });

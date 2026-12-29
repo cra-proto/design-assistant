@@ -585,6 +585,29 @@ resource "aws_lambda_function" "links_sync" {
   }
 }
 
+# Links Check Lambda: queues a link check for any outgoing CRA links that aren't published
+resource "aws_lambda_function" "links_check" {
+  filename         = "${path.module}/../functions/links/lambda.zip"
+  function_name    = "${var.app_name}-${var.environment}-links-check"
+  role             = aws_iam_role.lambda_role.arn
+  handler          = "check.handler"
+  source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
+  runtime          = "nodejs22.x"
+  timeout          = 900
+  memory_size      = 1024
+
+  environment {
+    variables = {
+      PAGES_TABLE  = aws_dynamodb_table.pages.name
+      LINKS_TABLE  = aws_dynamodb_table.links.name
+      QUEUE_URL    = aws_sqs_queue.links_crawl.url
+      MAX_CHECK_JOBS = 500
+      RECHECK_DAYS = 30
+    }
+  }
+  depends_on = [aws_iam_role_policy.lambda_links_policy, aws_iam_role_policy.lambda_links_queue_policy]
+}
+
 # Task Sync Lambda: retrieves data from airtable, keeping only published pages
 resource "aws_lambda_function" "tasks_sync" {
   filename         = "${path.module}/../functions/links/lambda.zip"
@@ -664,6 +687,26 @@ resource "aws_lambda_permission" "links_sync_schedule" {
   function_name = aws_lambda_function.links_sync.function_name
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.links_sync.arn
+}
+
+# Links Check Schedule: weekly at 12:00 UTC, 5 hours after the pages & links crawl
+resource "aws_cloudwatch_event_rule" "links_check" {
+  name                = "${var.app_name}-${var.environment}-links-check"
+  schedule_expression = "cron(0 12 ? * SUN *)"
+  state               = local.run_schedules ? "ENABLED" : "DISABLED"
+}
+
+resource "aws_cloudwatch_event_target" "links_check" {
+  rule = aws_cloudwatch_event_rule.links_check.name
+  arn  = aws_lambda_function.links_check.arn
+}
+
+resource "aws_lambda_permission" "links_check_schedule" {
+  statement_id  = "AllowEventBridgeInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.links_check.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.links_check.arn
 }
 
 # Tasks Schedule: daily at 11:00 UTC, 4 hours after the pages & links crawl

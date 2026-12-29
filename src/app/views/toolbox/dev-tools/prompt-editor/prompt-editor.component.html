@@ -351,35 +351,150 @@
                         <label [for]="prompt.enumKey + '_rubric'">{{ 'aiPrompt.component.rubric' | translate }}</label>
                       </p-iftalabel>
                     </div>
-                    <!-- Task textarea -->
-                    <p-iftalabel>
-                      <textarea
-                        [(ngModel)]="prompt.promptText.task"
-                        [autoResize]="!isLongProblemPrompt(prompt.enumKey)"
-                        [class.prompt-content-sized]="isLongProblemPrompt(prompt.enumKey)"
-                        [id]="prompt.enumKey + '_task'"
-                        (ngModelChange)="updateDiff()"
-                        fluid
-                        pTextarea
-                        rows="2"
-                      ></textarea>
-                      <label [for]="prompt.enumKey + '_task'">{{ 'aiPrompt.component.task' | translate }}</label>
-                    </p-iftalabel>
-
-                    <!-- JSON schema -->
-                    @if (prompt.promptText.output === OutputKey.Json) {
+                    <!-- Task editor -->
+                    @if (isStructuredPromptTask(prompt.promptText.task)) {
+                      @for (section of prompt.promptText.task.sections; track section.key) {
+                        <p-iftalabel>
+                          <textarea [(ngModel)]="section.content" [autoResize]="true" [id]="prompt.enumKey + '_task_' + section.key" (ngModelChange)="updateDiff()" fluid pTextarea rows="2"></textarea>
+                          <label [for]="prompt.enumKey + '_task_' + section.key">{{ section.label | translate }}</label>
+                        </p-iftalabel>
+                      }
+                    } @else {
                       <p-iftalabel>
                         <textarea
-                          [(ngModel)]="prompt.promptText.jsonSchema"
-                          [autoResize]="true"
-                          [id]="prompt.enumKey + '_jsonSchema'"
+                          [(ngModel)]="prompt.promptText.task"
+                          [autoResize]="!isLongProblemPrompt(prompt.enumKey)"
+                          [class.prompt-content-sized]="isLongProblemPrompt(prompt.enumKey)"
+                          [id]="prompt.enumKey + '_task'"
                           (ngModelChange)="updateDiff()"
                           fluid
                           pTextarea
                           rows="2"
                         ></textarea>
-                        <label [for]="prompt.enumKey + '_jsonSchema'">{{ 'aiPrompt.component.jsonSchema' | translate }}</label>
+                        <label [for]="prompt.enumKey + '_task'">{{ 'aiPrompt.component.task' | translate }}</label>
                       </p-iftalabel>
+                    }
+
+                    @if (prompt.enumKey === 'DoormatIssues') {
+                      <div class="compact-prompt-editor">
+                        <h3>{{ doormatContractHeading }}</h3>
+                        <p-iftalabel>
+                          <textarea
+                            id="doormat_analysis_contract_instruction"
+                            [(ngModel)]="doormatAnalysisPipeline.contractInstruction"
+                            [autoResize]="true"
+                            (ngModelChange)="updateDiff()"
+                            class="rewrite-prompt-editor"
+                            fluid
+                            pTextarea
+                            rows="2"
+                          ></textarea>
+                          <label for="doormat_analysis_contract_instruction">{{ 'dev.prompts.doormatIssues.contractInstruction' | translate }}</label>
+                        </p-iftalabel>
+                        @for (entry of doormatModelContractEntries; track entry.key) {
+                          <p-iftalabel>
+                            <textarea
+                              [autoResize]="true"
+                              [id]="'doormat_analysis_contract_' + entry.key"
+                              [ngModel]="getDoormatAnalysisJsonDraft('contract:' + entry.key)"
+                              (ngModelChange)="updateDoormatAnalysisJson('contract:' + entry.key, $event)"
+                              class="rewrite-prompt-editor"
+                              fluid
+                              pTextarea
+                              rows="3"
+                            ></textarea>
+                            <label [for]="'doormat_analysis_contract_' + entry.key">{{ entry.key }}</label>
+                          </p-iftalabel>
+                          @if (getDoormatAnalysisJsonError('contract:' + entry.key); as errorKey) {
+                            <p-message severity="error">{{ errorKey | translate }}</p-message>
+                          }
+                        }
+
+                        @for (category of doormatModelIssueCategories; track category['id']; let categoryIndex = $index) {
+                          <p-iftalabel>
+                            <textarea
+                              [autoResize]="true"
+                              [id]="'doormat_analysis_category_' + categoryIndex"
+                              [ngModel]="getDoormatAnalysisJsonDraft('category:' + categoryIndex)"
+                              (ngModelChange)="updateDoormatAnalysisJson('category:' + categoryIndex, $event)"
+                              class="rewrite-prompt-editor"
+                              fluid
+                              pTextarea
+                              rows="3"
+                            ></textarea>
+                            <label [for]="'doormat_analysis_category_' + categoryIndex">{{ 'dev.prompts.doormatIssues.modelIssueCategory' | translate }}</label>
+                          </p-iftalabel>
+                          @if (getDoormatAnalysisJsonError('category:' + categoryIndex); as errorKey) {
+                            <p-message severity="error">{{ errorKey | translate }}</p-message>
+                          }
+                        }
+                      </div>
+                    }
+
+                    <!-- JSON schema -->
+                    @if (prompt.promptText.output === OutputKey.Json) {
+                      @if (isReadOnlyProblemSchema(prompt.enumKey)) {
+                        @if (prompt.enumKey === 'DoormatIssues') {
+                          <h3>{{ doormatOutputSchemaHeading }}</h3>
+                        }
+                        <p-fieldset [collapsed]="false" [legend]="'aiPrompt.component.jsonSchema' | translate" [toggleable]="true" styleClass="secondary-outline">
+                          <pre class="prompt-preview prompt-preview-sized">{{ prompt.promptText.jsonSchema }}</pre>
+                        </p-fieldset>
+                      } @else {
+                        <p-iftalabel>
+                          <textarea
+                            [(ngModel)]="prompt.promptText.jsonSchema"
+                            [autoResize]="!isLongProblemPrompt(prompt.enumKey)"
+                            [class.prompt-content-sized]="isLongProblemPrompt(prompt.enumKey)"
+                            [id]="prompt.enumKey + '_jsonSchema'"
+                            (ngModelChange)="updateDiff()"
+                            fluid
+                            pTextarea
+                            rows="2"
+                          ></textarea>
+                          <label [for]="prompt.enumKey + '_jsonSchema'">{{ 'aiPrompt.component.jsonSchema' | translate }}</label>
+                        </p-iftalabel>
+                      }
+                    }
+
+                    @if (prompt.enumKey === 'DoormatIssues') {
+                      <div class="compact-prompt-editor">
+                        <h3>{{ doormatIssueOwnershipHeading }}</h3>
+                        <textarea
+                          [(ngModel)]="doormatAnalysisPipeline.issueOwnershipInstruction"
+                          [attr.aria-label]="'dev.prompts.doormatIssues.issueOwnership' | translate"
+                          [autoResize]="true"
+                          (ngModelChange)="updateDiff()"
+                          class="rewrite-prompt-editor"
+                          fluid
+                          pTextarea
+                          rows="2"
+                        ></textarea>
+
+                        <h3>{{ doormatReportLanguageHeading }}</h3>
+                        <textarea
+                          [(ngModel)]="doormatAnalysisPipeline.reportLanguageInstruction"
+                          [attr.aria-label]="'dev.prompts.doormatIssues.reportLanguage' | translate"
+                          [autoResize]="true"
+                          (ngModelChange)="updateDiff()"
+                          class="rewrite-prompt-editor"
+                          fluid
+                          pTextarea
+                          rows="2"
+                        ></textarea>
+
+                        <h3>{{ 'dev.prompts.doormatIssues.jsonOnlyInstructions' | translate }}</h3>
+                        <textarea
+                          [attr.aria-label]="'dev.prompts.doormatIssues.jsonOnlyInstructions' | translate"
+                          [autoResize]="true"
+                          [ngModel]="doormatJsonOnlyInstructions"
+                          (ngModelChange)="updateDoormatJsonOnlyInstructions($event)"
+                          class="rewrite-prompt-editor"
+                          fluid
+                          pTextarea
+                          rows="9"
+                        ></textarea>
+                      </div>
                     }
                   }
                 }
@@ -409,7 +524,7 @@
               <ng-template #group let-group>{{ group.label | translate }}</ng-template>
               <ng-template #selectedItem let-selected>{{ selected.translationKey | translate }}</ng-template>
               <ng-template #item let-prompt>
-                <span [class.text-red]="!prompt.promptText.available">{{ prompt.translationKey | translate }}</span>
+                <span [class.text-red]="isPromptConfig(prompt) && prompt.promptText.available === false">{{ prompt.translationKey | translate }}</span>
               </ng-template>
             </p-select>
             @if (selectedPromptIsAlertRewritePipeline()) {
@@ -440,6 +555,21 @@
                 <h3>{{ section.label ?? '' | translate }}</h3>
                 <pre class="prompt-preview">{{ section.content }}</pre>
               }
+            } @else if (selectedPromptIsDoormatIssues()) {
+              @if (doormatIssuesSystemPrompt()) {
+                <h3>{{ 'dev.prompts.preview.doormatIssues.runtimePrompt' | translate }}</h3>
+                <pre class="prompt-preview prompt-preview-sized">{{ doormatIssuesSystemPrompt() }}</pre>
+              } @else if (doormatIssuesSystemPromptLoading()) {
+                <p-progressspinner />
+              } @else if (doormatIssuesSystemPromptError()) {
+                <p-message severity="error">
+                  {{ 'dev.prompts.preview.loadError' | translate: { error: doormatIssuesSystemPromptError() } }}
+                </p-message>
+              }
+              <p>{{ 'dev.prompts.preview.doormatIssues.loadPageHelp' | translate }}</p>
+            } @else if (selectedPromptIsDoormatRewrite()) {
+              <p>{{ 'dev.prompts.doormatRewrite.testUnavailable' | translate }}</p>
+              <pre class="prompt-preview">{{ aiPrompt() }}</pre>
             } @else if (selectedPromptIsSkill()) {
               <p>{{ 'dev.prompts.skills.testUnavailable' | translate }}</p>
               @for (group of getSelectedSkillGroups(); track group.key) {
@@ -453,17 +583,17 @@
               <pre class="prompt-preview">{{ aiPrompt() }}</pre>
             }
           </div>
-          @if (!selectedPromptIsAlertRewritePipeline() && !selectedPromptIsAlertRewriteExamples() && !selectedPromptIsSkill()) {
+          @if (!selectedPromptIsAlertRewritePipeline() && !selectedPromptIsAlertRewriteExamples() && !selectedPromptIsDoormatRewrite() && !selectedPromptIsSkill()) {
             <div>
               @if (selectedPromptIsAlertProblems()) {
-                <h3 class="my-1">{{ 'dev.prompts.preview.alertProblems.testPage' | translate }}</h3>
+                <h3 class="my-1">{{ 'dev.prompts.preview.testPage' | translate }}</h3>
                 <div class="flex flex-column md:flex-row gap-2 align-items-start">
                   <div class="flex-1 w-full">
                     <input
                       id="alertProblemsTestUrl"
-                      [attr.aria-label]="'dev.prompts.preview.alertProblems.enterTestPageUrl' | translate"
+                      [attr.aria-label]="'dev.prompts.preview.enterTestPageUrl' | translate"
                       [ngModel]="alertProblemsTestUrl"
-                      [placeholder]="'dev.prompts.preview.alertProblems.enterTestPageUrl' | translate"
+                      [placeholder]="'dev.prompts.preview.enterTestPageUrl' | translate"
                       (ngModelChange)="onAlertProblemsTestUrlChange($event)"
                       class="w-full"
                       fluid
@@ -473,7 +603,7 @@
                   </div>
                   <p-button
                     [disabled]="!alertProblemsTestUrl.trim() || alertProblemsTestLoading()"
-                    [label]="'dev.prompts.preview.alertProblems.loadPage' | translate"
+                    [label]="'dev.prompts.preview.loadPage' | translate"
                     (onClick)="loadAlertProblemsTestPage()"
                     icon="pi pi-download"
                   />
@@ -483,14 +613,14 @@
                 }
                 @if (alertProblemsTestError()) {
                   <p-message severity="error">
-                    {{ 'dev.prompts.preview.alertProblems.loadError' | translate: { error: alertProblemsTestError() } }}
+                    {{ 'dev.prompts.preview.loadError' | translate: { error: alertProblemsTestError() } }}
                   </p-message>
                 }
-                <h3>{{ 'dev.prompts.preview.alertProblems.generatedPayload' | translate }}</h3>
+                <h3>{{ 'dev.prompts.preview.generatedPayload' | translate }}</h3>
                 <textarea
                   id="alertProblemsTestContent"
                   [(ngModel)]="alertProblemsTestContent"
-                  [attr.aria-label]="'dev.prompts.preview.alertProblems.generatedPayload' | translate"
+                  [attr.aria-label]="'dev.prompts.preview.generatedPayload' | translate"
                   (ngModelChange)="alertProblemsTestPayloadInvalid.set(false)"
                   class="secondary-outline min-h-6rem"
                   fluid
@@ -501,6 +631,53 @@
                 @if (alertProblemsTestPayloadInvalid()) {
                   <p-message severity="error">{{ 'dev.prompts.preview.alertProblems.invalidPayload' | translate }}</p-message>
                 }
+              } @else if (selectedPromptIsDoormatIssues()) {
+                <h3 class="my-1">{{ 'dev.prompts.preview.testPage' | translate }}</h3>
+                <div class="flex flex-column md:flex-row gap-2 align-items-start">
+                  <div class="flex-1 w-full">
+                    <input
+                      id="doormatIssuesTestUrl"
+                      [attr.aria-label]="'dev.prompts.preview.enterTestPageUrl' | translate"
+                      [ngModel]="doormatIssuesTestUrl"
+                      [placeholder]="'dev.prompts.preview.enterTestPageUrl' | translate"
+                      (ngModelChange)="onDoormatIssuesTestUrlChange($event)"
+                      class="w-full"
+                      fluid
+                      pInputText
+                      type="url"
+                    />
+                  </div>
+                  <p-button
+                    [disabled]="!doormatIssuesTestUrl.trim() || doormatIssuesTestLoading()"
+                    [label]="'dev.prompts.preview.loadPage' | translate"
+                    (onClick)="loadDoormatIssuesTestPage()"
+                    icon="pi pi-download"
+                  />
+                </div>
+                @if (doormatIssuesTestLoading()) {
+                  <p-progressspinner />
+                }
+                @if (doormatIssuesTestError()) {
+                  <p-message severity="error">
+                    {{ 'dev.prompts.preview.loadError' | translate: { error: doormatIssuesTestError() } }}
+                  </p-message>
+                }
+                @if (doormatIssuesPromptPreview()) {
+                  <h3>{{ 'dev.prompts.preview.doormatIssues.section' | translate }}</h3>
+                  <p-select
+                    [ngModel]="selectedDoormatIssuesSectionIndex()"
+                    [options]="doormatIssuesSectionOptions()"
+                    (ngModelChange)="selectedDoormatIssuesSectionIndex.set($event)"
+                    class="w-full md:w-30rem"
+                    inputId="doormatIssuesSection"
+                    optionLabel="label"
+                    optionValue="value"
+                  />
+                  @if (selectedDoormatIssuesSection(); as section) {
+                    <h3>{{ 'dev.prompts.preview.generatedPayload' | translate }}</h3>
+                    <pre class="prompt-preview prompt-preview-sized">{{ section.payload | json }}</pre>
+                  }
+                }
               } @else {
                 <h3 class="my-1">{{ 'dev.prompts.preview.testContent' | translate }}</h3>
                 <p-iftalabel>
@@ -510,10 +687,10 @@
               }
             </div>
             <div class="flex gap-2">
-              <p-button [disabled]="!getSelectedPromptConfig() || !hasTestContent() || alertProblemsTestLoading()" (onClick)="testResult()" type="button">
+              <p-button [disabled]="!getSelectedPromptConfig() || !hasTestContent() || alertProblemsTestLoading() || doormatIssuesTestLoading()" (onClick)="testResult()" type="button">
                 {{ 'dev.prompts.preview.getResult' | translate }}
               </p-button>
-              <p-button [disabled]="!getSelectedPromptConfig() || !hasTestContent() || alertProblemsTestLoading()" (onClick)="testResponse()" type="button">
+              <p-button [disabled]="!getSelectedPromptConfig() || !hasTestContent() || alertProblemsTestLoading() || doormatIssuesTestLoading()" (onClick)="testResponse()" type="button">
                 {{ 'dev.prompts.preview.getResponse' | translate }}
               </p-button>
             </div>
@@ -549,7 +726,10 @@
           <!--Open PR-->
           <p-button
             [disabled]="
-              !signInService.user() || (isExamplesTab(tabs[selectedPromptTab()]) && hasInvalidExampleJson()) || (tabs[selectedPromptTab()].tool === 'Page' && hasInvalidAlertRewriteOutputSchema())
+              !signInService.user() ||
+              (isExamplesTab(tabs[selectedPromptTab()]) && hasInvalidExampleJson()) ||
+              (tabs[selectedPromptTab()].tool === 'Page' && hasInvalidAlertRewriteOutputSchema()) ||
+              (tabs[selectedPromptTab()].tool === 'Problem' && hasInvalidDoormatAnalysisJson())
             "
             [label]="'common.openPR' | translate"
             (onClick)="openPullRequest(tabs[selectedPromptTab()])"

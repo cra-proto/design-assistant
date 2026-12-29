@@ -1,5 +1,5 @@
 import { generateSHA } from './hash.util';
-import { generatePath, normalizePath } from './link.util';
+import { generatePath, normalizePath, normalizeUrl } from './link.util';
 import { normalizeText } from './normalizer.util';
 import { getHTMLReadability } from './readability.util';
 
@@ -67,9 +67,13 @@ export interface LinkContext {
   title: string | null; // H1 or section heading or <title>
   intro: string | null; // "lead" / first meaningful paragraph / meta description
   contentText?: string | null; // optional fuller text (externals)
-  titleSource?: 'main>h1' | 'document h1' | 'h1' | 'title' | 'anchorHeading' | 'anchorText' | '2ndH1';
-  introSource?: 'gc-lead' | 'lead' | 'pagetagline' | 'p.lead' | 'firstMeaningfulPBeforeH2' | 'firstMeaningfulP' | 'metaDescription' | 'firstParas' | 'anchorSectionP' | null;
+  titleSource?: 'main>h1' | 'document h1' | 'h1' | 'title' | 'anchorHeading' | 'anchorSummary' | 'anchorChildHeading' | 'anchorPrecedingHeading' | 'anchorText' | '2ndH1' | null;
+  introSource?: 'gc-lead' | 'lead' | 'pagetagline' | 'p.lead' | 'firstMeaningfulPBeforeH2' | 'firstMeaningfulP' | 'metaDescription' | 'firstParas' | 'anchorSectionP' | 'anchorText' | null;
   anchorMeta?: { id?: string; headingTag?: string };
+  anchorMissing?: true;
+  httpStatus?: number;
+  notFound?: true;
+  redirectedTo?: string;
 }
 
 export function stringToDoc(html: string): Document {
@@ -81,6 +85,13 @@ export function removeExtraWhiteSpace(text?: string): string {
   return (text ?? '').replace(/[ \t\r\n\f]+/g, ' ').replace(/^ | $/g, '');
 }
 
+/** Extract opposite language URL */
+export function getOppUrl(doc: Document, oppLang: string) {
+  const hreflangPair = doc.querySelector(`link[rel="alternate"][hreflang="${oppLang}"]`)?.getAttribute('href') || '';
+  const togglePair = doc.querySelector('#wb-lng a[lang][href]')?.getAttribute('href') || '';
+  return normalizeUrl(hreflangPair || togglePair);
+}
+
 /** Extracts data from an HTML document */
 export async function extractPageData(doc: Document, url: string): Promise<PageMetadata> {
   //Opposite language url
@@ -90,7 +101,7 @@ export async function extractPageData(doc: Document, url: string): Promise<PageM
   const urlLang = url.includes('/en/') ? 'en' : url.includes('/fr/') ? 'fr' : null;
   const currentLang = htmlLang || normalizedMetaLang || urlLang || 'en'; // default to en
   const oppLang = currentLang === 'en' ? 'fr' : 'en';
-  const oppUrl = doc.querySelector(`link[rel="alternate"][hreflang="${oppLang}"]`)?.getAttribute('href') || '';
+  const oppUrl = getOppUrl(doc, oppLang);
 
   // Get H1 (or double H1)
   const { h1, doubleH1 } = getH1(doc);
@@ -411,6 +422,47 @@ export function getCanadaLinkContext(doc: Document): LinkContext {
   return { source: 'canada', title, intro, titleSource, introSource };
 }
 
+/** Gets Canada.ca link context needed for AI link text report
+ *
+ *  Sets `anchorMissing` if the page has no such anchor.
+ */
+export function getAnchorLinkContext(doc: Document, hash: string): LinkContext {
+  const id = decodeURIComponent(hash);
+  const target = doc.getElementById(id) ?? doc.querySelector(`[name="${CSS.escape(id)}"]`);
+  if (!target) return { source: 'anchor', title: null, intro: null, titleSource: undefined, introSource: null, anchorMissing: true };
+
+  // Heading: the target itself, a <details> summary, a heading inside the target, or the closest heading above it
+  let heading: Element | null;
+  let titleSource: LinkContext['titleSource'];
+  if (isHeading(target)) {
+    heading = target;
+    titleSource = 'anchorHeading';
+  } else if (target.tagName === 'DETAILS' && target.querySelector('summary')) {
+    heading = target.querySelector('summary');
+    titleSource = 'anchorSummary';
+  } else if (target.querySelector('h1, h2, h3, h4, h5, h6')) {
+    heading = target.querySelector('h1, h2, h3, h4, h5, h6');
+    titleSource = 'anchorChildHeading';
+  } else {
+    heading = precedingHeading(target);
+    titleSource = heading ? 'anchorPrecedingHeading' : null;
+  }
+
+  // Intro: the paragraph after the heading, or the target's own text when it isn't a heading
+  const next = isHeading(heading) ? paragraphAfter(heading) : null;
+  const introEl = next ?? (isHeading(target) ? null : target);
+  const introSource: LinkContext['introSource'] = next ? 'anchorSectionP' : introEl ? 'anchorText' : null;
+
+  return {
+    source: 'anchor',
+    title: cleanText(heading ? visibleText(heading) : ''),
+    intro: cleanText(introEl ? visibleText(introEl) : ''),
+    titleSource,
+    introSource,
+    anchorMeta: { id, headingTag: heading?.tagName.toLowerCase() },
+  };
+}
+
 function firstMeaningfulPBeforeHeading(root: Element | Document, stopAt: RegExp): Element | null {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
   while (walker.nextNode()) {
@@ -441,4 +493,27 @@ function cleanText(text?: string): string | null {
     .trim();
 }
 
-/** Gets external site link context needed for AI link text report */
+const isHeading = (el: Element | null): el is HTMLHeadingElement => !!el && /^H[1-6]$/.test(el.tagName);
+
+/** Element text without screen-reader-only text */
+function visibleText(el: Element): string {
+  const clone = el.cloneNode(true) as Element;
+  clone.querySelectorAll('.wb-inv, .wb-invisible, .visually-hidden').forEach((hidden) => hidden.remove());
+  return clone.textContent ?? '';
+}
+
+/** Closest heading before an element, in document order */
+function precedingHeading(el: Element): Element | null {
+  const headings = Array.from(el.ownerDocument.querySelectorAll('main h1, main h2, main h3, main h4, main h5, main h6'));
+  return headings.filter((h) => h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING).pop() ?? null;
+}
+
+/** First meaningful paragraph after a heading, stopping at the next heading */
+function paragraphAfter(heading: Element): Element | null {
+  for (let el = heading.nextElementSibling; el; el = el.nextElementSibling) {
+    if (isHeading(el)) return null;
+    const p = el.tagName === 'P' ? el : el.querySelector('p');
+    if (p && isMeaningful(p.textContent)) return p;
+  }
+  return null;
+}

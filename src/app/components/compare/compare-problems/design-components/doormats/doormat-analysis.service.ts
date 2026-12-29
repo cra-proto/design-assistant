@@ -1,17 +1,16 @@
-import { HttpClient } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 
 import { TranslateService } from '@ngx-translate/core';
 
-import { firstValueFrom } from 'rxjs';
-
 import { OpenRouterService } from '../../../../../services/ai/openrouter.service';
+import { ChatMessage } from '../../../../../services/ai/prompt.service';
 import { UpdService } from '../../../../../services/data-sources/upd.service';
-import { FetchService } from '../../../../../services/fetch.service';
+import { FetchService, PageContentAndStatus } from '../../../../../services/fetch.service';
 import { ProjectCacheService } from '../../../../../services/project-cache.service';
 import { ProjectStateService } from '../../../../../services/project-state.service';
 import { DoormatService } from './doormat.service';
 
+import { getPromptTaskText } from '../../../../../common/prompts/_prompt.util';
 import { extractIntroductionParagraphs } from '../../../../../utilities/html/extract-introduction.util';
 import { hashString } from '../../../../../utilities/html/hash.util';
 import { generatePath, generateUrl } from '../../../../../utilities/html/link.util';
@@ -20,8 +19,9 @@ import { AI_ALERT_TRANSLATION_MODEL } from '../../../../../common/ai-models.conf
 import { DoormatAnalysis, DoormatFinding, DoormatSeverity, DoormatSummary, getDoormatEvidenceI18nKey, getDoormatIssueI18nKey, getDoormatRecommendationI18nKey } from './doormat.config';
 
 import { DoormatIssuesReport, DoormatIssueTranslationData, SourceVersion } from '../../../../../common/data.model';
-import { ChatMessage, ProblemPromptKey } from '../../../../../common/prompts/prompt.model';
+import { ProblemsPromptKey } from '../../../../../common/prompts/_prompt.enum';
 
+import { environment } from '../../../../../../environments/environment';
 import { ProblemPrompts } from '../../../../../common/prompts/problems.prompts';
 
 interface DoormatTaxonomyCategory {
@@ -37,10 +37,6 @@ interface DoormatTaxonomy {
     issue_ids?: unknown;
   };
   [key: string]: unknown;
-}
-
-interface LoadedDoormatIssueAssets {
-  taxonomy: DoormatTaxonomy;
 }
 
 interface DestinationContext {
@@ -79,6 +75,18 @@ interface DoormatSectionAnalysisResult {
   failedSectionIndexes: number[];
 }
 
+export interface DoormatAnalysisPromptPreviewSection {
+  sectionIndex: number;
+  sectionTitle: string;
+  doormatCount: number;
+  payload: Record<string, unknown>;
+}
+
+export interface DoormatAnalysisPromptPreview {
+  systemPrompt: string;
+  sections: DoormatAnalysisPromptPreviewSection[];
+}
+
 export type DoormatFrenchTranslationStatus = 'idle' | 'pending' | 'complete' | 'failed';
 
 const DESTINATION_MAIN_HTML_CHARACTER_LIMIT = 12000;
@@ -110,6 +118,7 @@ const LOCALLY_DERIVED_ISSUE_IDS = new Set([
   'link-name-trailing-punctuation',
   'description-trailing-punctuation',
   'description-uses-first-or-second-person',
+  'unintroduced-acronym',
   'duplicate-link-in-most-requested',
   'repeated-description-opening',
   'missing-needed-doormat',
@@ -119,10 +128,32 @@ const LOCALLY_DERIVED_ISSUE_IDS = new Set([
   'inconsistent-link-name-style',
   'link-name-too-different-from-destination-title',
 ]);
+const LOCALLY_DERIVED_ISSUE_LABELS = [
+  'Broken link',
+  'Redirected link',
+  'Heading link is split',
+  'Doormat contains extra links',
+  'Link too long',
+  'Link name too different from destination',
+  'Doormat link in Most requested',
+  'Link ends with punctuation',
+  'Inconsistent link name style',
+  'Doormat has at least one content gap',
+  'Missing description',
+  'Description too long',
+  'Repeated description opening',
+  'Mixed link styles in section',
+  'Description ends with punctuation',
+  'Description starts with first or second person',
+  'Unfamiliar acronym is not introduced',
+  'Description contains a link',
+  'Potentially missing a doormat',
+  'Non-child-page doormat',
+  'Too many doormats',
+];
 
 @Injectable({ providedIn: 'root' })
 export class DoormatAnalysisService {
-  private readonly http = inject(HttpClient);
   private readonly openRouter = inject(OpenRouterService);
   private readonly fetchService = inject(FetchService);
   private readonly projectCache = inject(ProjectCacheService);
@@ -130,7 +161,6 @@ export class DoormatAnalysisService {
   private readonly updService = inject(UpdService);
   private readonly doormatService = inject(DoormatService);
   private readonly translate = inject(TranslateService);
-  private assetsPromise?: Promise<LoadedDoormatIssueAssets>;
   private readonly destinationContextCache = new Map<string, Promise<DestinationContext>>();
   private readonly translationRunIds = new Map<string, number>();
   private readonly frenchTranslationStates = signal<Record<string, { runId: number; status: DoormatFrenchTranslationStatus }>>({});
@@ -227,23 +257,12 @@ export class DoormatAnalysisService {
     const sourceDocument = this.doormatService.parseHtmlDocument(sourceHtml);
     localAnalysis.findings = this.doormatService.findDeterministicIssues(localAnalysis.summaries, sourceDocument ?? undefined, localAnalysis.language);
 
-    const assets = await this.loadAssets();
+    const taxonomy = this.getTaxonomy();
     const payload = await this.buildPayload(localAnalysis, pageUrl, false, sourceVersion);
     const liveMetadataPayload = sourceVersion && sourceVersion !== 'live' ? await this.buildPayload(localAnalysis, pageUrl) : payload;
-    const prompt = ProblemPrompts[ProblemPromptKey.DoormatIssues];
-    const systemPrompt = [
-      this.stripPromptFrontmatter(prompt.task),
-      this.buildCompactModelIssueContract(assets.taxonomy),
-      '## Required output schema',
-      prompt.jsonSchema ?? '{}',
-      '## Runtime issue ownership',
-      `These issues are calculated locally. Do not return them in section_issues or doormat issues: ${[...LOCALLY_DERIVED_ISSUE_IDS].join(', ')}. Continue returning all required classifications and assessments used to derive them.`,
-      '## Report language',
-      'Return model-authored issue descriptions, evidence, recommendations, classification reasons, and assessment explanations in English. The Canadian French report is created and stored separately.',
-      this.buildJsonOnlyInstruction(),
-    ].join('\n\n');
-    const sectionAnalysis = await this.requestModelAnalysisBySection(systemPrompt, payload, localAnalysis, assets.taxonomy, preferredModel);
-    let responseText = sectionAnalysis.responseText;
+    const systemPrompt = this.buildAnalysisSystemPrompt();
+    const sectionAnalysis = await this.requestModelAnalysisBySection(systemPrompt, payload, localAnalysis, taxonomy, preferredModel);
+    const responseText = sectionAnalysis.responseText;
     if (!responseText) {
       const fallbackFindings = await this.applyDestinationMetadata(
         this.suppressGeneratedPlaceholderContentGaps(
@@ -260,7 +279,6 @@ export class DoormatAnalysisService {
       await this.persistProject();
       return this.cloneFindings(fallbackReport.issues);
     }
-    responseText = await this.repairDescriptionRepeatDecisions(responseText, localAnalysis, preferredModel);
     const destinationAssessmentFindings = this.buildDestinationAssessmentFindings(responseText, localAnalysis, payload);
     const contentGapIndexes = new Set(
       destinationAssessmentFindings
@@ -268,7 +286,7 @@ export class DoormatAnalysisService {
         .map((finding) => finding.doormatIndex)
         .filter((index): index is number => !!index),
     );
-    const modelFindings = this.parseModelFindings(responseText, localAnalysis, assets.taxonomy, payload, contentGapIndexes);
+    const modelFindings = this.parseModelFindings(responseText, localAnalysis, taxonomy, payload, contentGapIndexes);
     const localContextFindings = [
       ...this.buildTransportFindings(localAnalysis, liveMetadataPayload),
       ...this.buildIaFindings(localAnalysis, sourceHtml, pagePath, pageUrl),
@@ -311,7 +329,21 @@ export class DoormatAnalysisService {
       const sectionSummaries = analysis.summaries.filter((summary) => summary.sectionIndex === sectionIndex);
       const sectionAnalysis: DoormatAnalysis = { ...analysis, summaries: sectionSummaries, findings: [] };
       const sectionPayload = this.buildSectionAnalysisPayload(fullPayload, sectionIndex, taxonomy);
+      this.debugLog('Doormat analysis request size', {
+        sectionIndex,
+        repairAttempt: 0,
+        systemPromptCharacters: systemPrompt.length,
+        payloadCharacters: JSON.stringify(sectionPayload).length,
+      });
       let response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(sectionPayload)), preferredModel, 0);
+      this.debugLog('Doormat analysis model response', {
+        sectionIndex,
+        repairAttempt: 0,
+        model: response.model ?? preferredModel ?? 'unknown',
+        promptTokens: response.usage?.prompt_tokens,
+        completionTokens: response.usage?.completion_tokens,
+        finishReason: response.choices?.[0]?.finish_reason,
+      });
       let responseText = await this.prepareSectionResponse(response.choices?.[0]?.message?.content ?? '', sectionIndex, sectionSummaries, taxonomy, response.model ?? preferredModel);
       let validation = this.validateModelResponse(responseText, sectionAnalysis, taxonomy, sectionPayload);
 
@@ -328,6 +360,8 @@ export class DoormatAnalysisService {
           requirements: [
             'Include every expected doormat in this section exactly once, even when it has no issues.',
             'Include every required issue decision for every doormat.',
+            'Include a non-empty reason in every issue_decisions item except description-repeats-link-text, whose structured semantic fields provide the reasoning.',
+            'For description-repeats-link-text, include and repair link_meaning, description_meaning, description_added_information, and adds_distinct_information so they agree with the decision and issues array.',
             'Use only issue category IDs from the supplied taxonomy.',
             'Use the authoritative section index for every section issue.',
             'When a destination context contains intro elements, include the best representative intro element in important_element_ids.',
@@ -337,7 +371,21 @@ export class DoormatAnalysisService {
           original_input: sectionPayload,
           previous_response: responseText.slice(0, 60000),
         };
+        this.debugLog('Doormat analysis request size', {
+          sectionIndex,
+          repairAttempt,
+          systemPromptCharacters: systemPrompt.length,
+          payloadCharacters: JSON.stringify(repairRequest).length,
+        });
         response = await this.openRouter.sendMessages(this.buildMessages(systemPrompt, JSON.stringify(repairRequest)), preferredModel, 0);
+        this.debugLog('Doormat analysis model response', {
+          sectionIndex,
+          repairAttempt,
+          model: response.model ?? preferredModel ?? 'unknown',
+          promptTokens: response.usage?.prompt_tokens,
+          completionTokens: response.usage?.completion_tokens,
+          finishReason: response.choices?.[0]?.finish_reason,
+        });
         responseText = await this.prepareSectionResponse(response.choices?.[0]?.message?.content ?? '', sectionIndex, sectionSummaries, taxonomy, response.model ?? preferredModel);
         validation = this.validateModelResponse(responseText, sectionAnalysis, taxonomy, sectionPayload);
       }
@@ -374,10 +422,14 @@ export class DoormatAnalysisService {
   }
 
   private async prepareSectionResponse(responseText: string, sectionIndex: number, summaries: DoormatSummary[], taxonomy: DoormatTaxonomy, preferredModel?: string): Promise<string> {
-    let prepared = this.sanitizeLocallyOwnedIssues(responseText, taxonomy);
+    let prepared = this.sanitizeLocallyOwnedIssues(responseText);
     prepared = this.normalizeSectionIssueIndexes(prepared, sectionIndex);
     prepared = await this.repairIncompleteIssueFields(prepared, summaries, taxonomy, preferredModel);
     return this.normalizeContentGapDerivedFields(prepared);
+  }
+
+  private debugLog(message: string, details: Record<string, unknown>): void {
+    if (!environment.production) console.debug(message, details);
   }
 
   private normalizeContentGapDerivedFields(responseText: string): string {
@@ -475,6 +527,33 @@ export class DoormatAnalysisService {
     };
   }
 
+  async buildPromptPreview(sourceHtml: string, pageUrl?: string): Promise<DoormatAnalysisPromptPreview | null> {
+    const analysis = this.doormatService.analyze(sourceHtml);
+    if (!analysis?.summaries.length) return null;
+
+    await this.enrichOppositeLanguageLengths(analysis, sourceHtml, pageUrl ? generatePath(pageUrl) : '', pageUrl);
+    const taxonomy = this.getTaxonomy();
+    const payload = await this.buildPayload(analysis, pageUrl);
+    const sectionIndexes = [...new Set(analysis.summaries.map((summary) => summary.sectionIndex))].sort((left, right) => left - right);
+
+    return {
+      systemPrompt: this.buildAnalysisSystemPrompt(),
+      sections: sectionIndexes.map((sectionIndex) => {
+        const summaries = analysis.summaries.filter((summary) => summary.sectionIndex === sectionIndex);
+        return {
+          sectionIndex,
+          sectionTitle: summaries[0]?.sectionTitle ?? '',
+          doormatCount: summaries.length,
+          payload: this.buildSectionAnalysisPayload(payload, sectionIndex, taxonomy),
+        };
+      }),
+    };
+  }
+
+  async buildSystemPromptPreview(): Promise<string> {
+    return this.buildAnalysisSystemPrompt();
+  }
+
   async buildDestinationRewriteContext(href: string, pageUrl?: string, sourceVersion?: SourceVersion): Promise<Record<string, unknown> | null> {
     const context = await this.getDestinationContext(href, pageUrl, sourceVersion);
     return context ? { ...context } : null;
@@ -534,41 +613,42 @@ export class DoormatAnalysisService {
     });
   }
 
-  private async loadAssets(): Promise<LoadedDoormatIssueAssets> {
-    this.assetsPromise ??= firstValueFrom(this.http.get<DoormatTaxonomy>('skills/topic-doormats/issues/references/issue-taxonomy.json')).then((taxonomy) => ({ taxonomy }));
-    return this.assetsPromise;
-  }
-
-  private stripPromptFrontmatter(value: string): string {
-    if (!value.startsWith('---')) return value.trim();
-    const end = value.indexOf('\n---', 3);
-    return end >= 0 ? value.slice(end + 4).trim() : value.trim();
-  }
-
-  private buildCompactModelIssueContract(taxonomy: DoormatTaxonomy): string {
-    const compactCategoryKeys = ['id', 'label', 'group', 'severity', 'condition', 'recommendation', 'reporting', 'evidence_required', 'severity_override'];
-    const allowedIssueCategories = (taxonomy.issue_categories ?? [])
-      .map((category) => this.asRecord(category))
-      .filter((category): category is Record<string, unknown> => !!category && !LOCALLY_DERIVED_ISSUE_IDS.has(this.cleanString(category['id'])))
-      .map((category) => Object.fromEntries(compactCategoryKeys.filter((key) => category[key] !== undefined).map((key) => [key, category[key]])));
-    const contractKeys = [
-      'evidence_style',
-      'runtime_editorial_evidence_overrides',
-      'required_per_doormat_issue_decisions',
-      'style_detection',
-      'destination_content_assessment',
-      'destination_link_relationship',
-      'style_inconsistency_reporting',
-      'link_name_style_reporting',
-    ];
-    const contract: Record<string, unknown> = {
-      instruction: 'This compact runtime contract is authoritative. Report only allowed_issue_categories. Complete the required per-doormat classification fields before reporting issues.',
+  private getTaxonomy(): DoormatTaxonomy {
+    const pipeline = ProblemPrompts[ProblemsPromptKey.DoormatIssues].pipeline!;
+    return {
+      ...pipeline.modelContract,
+      issue_categories: pipeline.modelIssueCategories as DoormatTaxonomyCategory[],
     };
-    for (const key of contractKeys) {
-      if (taxonomy[key] !== undefined) contract[key] = taxonomy[key];
+  }
+
+  private buildCompactModelIssueContract(): string {
+    const pipeline = ProblemPrompts[ProblemsPromptKey.DoormatIssues].pipeline!;
+    const contract: Record<string, unknown> = {
+      instruction: pipeline.contractInstruction,
+    };
+    for (const key of Object.keys(pipeline.modelContract)) {
+      contract[key] = pipeline.modelContract[key as keyof typeof pipeline.modelContract];
     }
-    contract['allowed_issue_categories'] = allowedIssueCategories;
-    return `## Compact model-owned issue contract\n${JSON.stringify(contract)}`;
+    contract['allowed_issue_categories'] = pipeline.modelIssueCategories.map((category) =>
+      Object.fromEntries(pipeline.compactCategoryKeys.filter((key) => category[key as keyof typeof category] !== undefined).map((key) => [key, category[key as keyof typeof category]])),
+    );
+    return `${pipeline.contractHeading}\n${JSON.stringify(contract)}`;
+  }
+
+  private buildAnalysisSystemPrompt(): string {
+    const prompt = ProblemPrompts[ProblemsPromptKey.DoormatIssues];
+    const pipeline = prompt.pipeline!;
+    return [
+      getPromptTaskText(prompt.task),
+      this.buildCompactModelIssueContract(),
+      pipeline.outputSchemaHeading,
+      prompt.jsonSchema ?? '{}',
+      pipeline.issueOwnershipHeading,
+      pipeline.issueOwnershipInstruction.replace('{{issueIds}}', [...LOCALLY_DERIVED_ISSUE_IDS].join(', ')),
+      pipeline.reportLanguageHeading,
+      pipeline.reportLanguageInstruction,
+      pipeline.jsonOnlyInstructions.join('\n'),
+    ].join('\n\n');
   }
 
   private buildIssueResponseFormat(taxonomy: DoormatTaxonomy): Record<string, unknown> {
@@ -595,23 +675,11 @@ export class DoormatAnalysisService {
       ],
       empty_issue_arrays: 'Use [] for section_issues and doormat issues when no model-owned issues apply.',
       required_issue_decision_ids: this.getRequiredDecisionIds(taxonomy),
+      description_repetition_decision:
+        'For description-repeats-link-text on a non-empty description, require link_meaning, description_meaning, description_added_information, and adds_distinct_information. False requires an empty added-information array and decision applies; true requires concrete added information and decision does_not_apply. Empty descriptions use not_applicable.',
       destination_content_assessment:
         'When intro elements are supplied, important_element_ids must include the best representative intro candidate. For every important element that is not covered, return exactly one gap_relevance_checks item. missing_important_element_ids must contain exactly the element IDs whose check passes every required content-gap gate.',
     };
-  }
-
-  private buildJsonOnlyInstruction(): string {
-    return [
-      '## Required JSON response',
-      'Return one valid JSON object and nothing else.',
-      'The first non-whitespace character must be { and the last non-whitespace character must be }.',
-      'Do not return Markdown, code fences, comments, explanations, or a schema description.',
-      'Use double-quoted JSON strings and no trailing commas.',
-      'Root keys required: section_issues and doormats.',
-      'Return section_issues: [] when there are no section-level issues.',
-      'Return exactly one doormats[] object for each input doormat index, even when that doormat has no issues.',
-      'Return issues: [] on a doormat when no model-owned issues apply to that doormat.',
-    ].join('\n');
   }
 
   private async buildPayload(analysis: DoormatAnalysis, pageUrl?: string, includeRichDestinationContext = false, sourceVersion?: SourceVersion): Promise<Record<string, unknown>> {
@@ -631,6 +699,8 @@ export class DoormatAnalysisService {
           elements: [],
         };
         destinationContext = (await this.getDestinationContext(summary.href, pageUrl, sourceVersion)) ?? destinationContext;
+        const analysisLinkText = this.removeDoormatLabels(summary.linkText, summary.labels);
+        const analysisDescription = this.removeDoormatLabels(summary.description, summary.labels);
         return {
           doormatIndex: summary.index,
           sectionIndex: summary.sectionIndex,
@@ -638,11 +708,11 @@ export class DoormatAnalysisService {
           sectionItemIndex: summary.sectionItemIndex,
           sectionDoormatCount: summary.sectionDoormatCount,
           linkText: summary.linkText,
-          analysisLinkText: this.removeDoormatLabels(summary.linkText, summary.labels),
+          ...(analysisLinkText !== summary.linkText ? { analysisLinkText } : {}),
           href: summary.href,
           labels: summary.labels,
           description: summary.description,
-          analysisDescription: this.removeDoormatLabels(summary.description, summary.labels),
+          ...(analysisDescription !== summary.description ? { analysisDescription } : {}),
           linkTextCharacterCount: summary.linkTextCharacterCount,
           descriptionCharacterCount: summary.descriptionCharacterCount,
           headingLevel: summary.headingLevel,
@@ -776,7 +846,7 @@ export class DoormatAnalysisService {
     try {
       const hostname = new URL(url).hostname.toLowerCase();
       const isLegacyRedirect = hostname === 'cra-arc.gc.ca' || hostname === 'www.cra-arc.gc.ca';
-      let response: { doc: Document; finalUrl: string; status: number };
+      let response: PageContentAndStatus;
       if (isLegacyRedirect) {
         try {
           response = await this.fetchService.fetchLegacyRedirectContentAndStatus(url, 1, 'none');
@@ -1646,6 +1716,7 @@ export class DoormatAnalysisService {
       'conflicting-core-concept',
       'unavailable',
     ]);
+    const genericAddedInformation = new Set(['clarity', 'detail', 'details', 'context', 'information', 'more information', 'additional information']);
     const expectedIndexes = new Set(analysis.summaries.map((summary) => summary.index));
     const payloadDoormatsByIndex = new Map<number, Record<string, unknown>>();
     for (const rawPayloadDoormat of this.asArray(payload['doormats'])) {
@@ -1771,6 +1842,7 @@ export class DoormatAnalysisService {
 
       const decisions = this.asArray(doormat['issue_decisions']);
       const decisionIds = new Set<string>();
+      let repetitionDecision = '';
       for (const rawDecision of decisions) {
         const decision = this.asRecord(rawDecision);
         if (!decision) {
@@ -1781,8 +1853,41 @@ export class DoormatAnalysisService {
         if (!allowedDecisionIds.has(issueId)) errors.push(`Doormat ${doormatIndex} contains an unknown issue decision: ${issueId || '(empty)'}.`);
         if (decisionIds.has(issueId)) errors.push(`Doormat ${doormatIndex} contains duplicate ${issueId} issue decisions.`);
         decisionIds.add(issueId);
-        if (!new Set(['applies', 'does_not_apply', 'not_applicable']).has(this.cleanString(decision['decision']))) errors.push(`Doormat ${doormatIndex} has an invalid ${issueId} decision value.`);
-        if (!this.cleanString(decision['reason'])) errors.push(`Doormat ${doormatIndex} has no reason for the ${issueId} decision.`);
+        const decisionValue = this.cleanString(decision['decision']);
+        if (!new Set(['applies', 'does_not_apply', 'not_applicable']).has(decisionValue)) errors.push(`Doormat ${doormatIndex} has an invalid ${issueId} decision value.`);
+        if (issueId !== 'description-repeats-link-text' && !this.cleanString(decision['reason'])) {
+          errors.push(`Doormat ${doormatIndex} has no reason for the ${issueId} decision.`);
+        }
+        if (issueId === 'description-repeats-link-text') {
+          repetitionDecision = decisionValue;
+          if (!expectedSummary?.description.trim()) {
+            if (decisionValue !== 'not_applicable') errors.push(`Doormat ${doormatIndex} must use not_applicable for description-repeats-link-text when its description is empty.`);
+            continue;
+          }
+          if (!this.cleanString(decision['link_meaning'])) errors.push(`Doormat ${doormatIndex} description-repeats-link-text is missing link_meaning.`);
+          if (!this.cleanString(decision['description_meaning'])) errors.push(`Doormat ${doormatIndex} description-repeats-link-text is missing description_meaning.`);
+          if (!Array.isArray(decision['description_added_information'])) {
+            errors.push(`Doormat ${doormatIndex} description-repeats-link-text is missing description_added_information.`);
+          }
+          if (typeof decision['adds_distinct_information'] !== 'boolean') {
+            errors.push(`Doormat ${doormatIndex} description-repeats-link-text is missing adds_distinct_information.`);
+          }
+          const addedInformation = this.asArray(decision['description_added_information'])
+            .filter((value): value is string => typeof value === 'string')
+            .map((value) => value.trim())
+            .filter(Boolean);
+          if (addedInformation.some((value) => genericAddedInformation.has(value.toLowerCase()))) {
+            errors.push(`Doormat ${doormatIndex} description-repeats-link-text uses generic added information.`);
+          }
+          if (decision['adds_distinct_information'] === true) {
+            if (!addedInformation.length) errors.push(`Doormat ${doormatIndex} says its description adds distinct information but names none.`);
+            if (decisionValue !== 'does_not_apply') errors.push(`Doormat ${doormatIndex} adds distinct description information but its repetition decision is not does_not_apply.`);
+          }
+          if (decision['adds_distinct_information'] === false) {
+            if (addedInformation.length) errors.push(`Doormat ${doormatIndex} says its description adds no distinct information but lists added information.`);
+            if (decisionValue !== 'applies') errors.push(`Doormat ${doormatIndex} adds no distinct description information but its repetition decision is not applies.`);
+          }
+        }
       }
       for (const requiredId of requiredDecisionIds) {
         if (!decisionIds.has(requiredId)) errors.push(`Doormat ${doormatIndex} is missing the ${requiredId} issue decision.`);
@@ -1790,7 +1895,13 @@ export class DoormatAnalysisService {
       if (!Array.isArray(doormat['issues'])) {
         errors.push(`Doormat ${doormatIndex} issues must be an array.`);
       } else {
-        this.validateIssues(this.asArray(doormat['issues']), taxonomyIds, `Doormat ${doormatIndex}`, errors);
+        const doormatIssues = this.asArray(doormat['issues']);
+        const hasRepetitionIssue = doormatIssues.some((rawIssue) => this.cleanString(this.asRecord(rawIssue)?.['issue_category']) === 'description-repeats-link-text');
+        if (repetitionDecision === 'applies' && !hasRepetitionIssue) errors.push(`Doormat ${doormatIndex} has an applies repetition decision but no description-repeats-link-text issue.`);
+        if (repetitionDecision && repetitionDecision !== 'applies' && hasRepetitionIssue) {
+          errors.push(`Doormat ${doormatIndex} has a description-repeats-link-text issue but its repetition decision is ${repetitionDecision}.`);
+        }
+        this.validateIssues(doormatIssues, taxonomyIds, `Doormat ${doormatIndex}`, errors);
       }
     }
 
@@ -1812,18 +1923,13 @@ export class DoormatAnalysisService {
     return { valid: errors.length === 0, errors: [...new Set(errors)].slice(0, 80) };
   }
 
-  private sanitizeLocallyOwnedIssues(responseText: string, taxonomy: DoormatTaxonomy): string {
+  private sanitizeLocallyOwnedIssues(responseText: string): string {
     const root = this.asRecord(this.parseJson(responseText));
     if (!root) return responseText;
 
     const locallyOwnedAliases = new Set<string>();
     for (const issueId of LOCALLY_DERIVED_ISSUE_IDS) locallyOwnedAliases.add(this.normalizeIssueCategoryKey(issueId));
-    for (const category of taxonomy.issue_categories ?? []) {
-      const issueId = this.cleanString(category.id);
-      if (!LOCALLY_DERIVED_ISSUE_IDS.has(issueId)) continue;
-      locallyOwnedAliases.add(this.normalizeIssueCategoryKey(issueId));
-      locallyOwnedAliases.add(this.normalizeIssueCategoryKey(category.label));
-    }
+    for (const label of LOCALLY_DERIVED_ISSUE_LABELS) locallyOwnedAliases.add(this.normalizeIssueCategoryKey(label));
 
     let removedCount = 0;
     const retainModelOwnedIssues = (issues: unknown[]): unknown[] =>
@@ -1973,139 +2079,6 @@ export class DoormatAnalysisService {
   private hasUsableIssueText(value: unknown): boolean {
     const text = this.cleanString(value);
     return !!text && !/^(?:[-\u2013\u2014]+|n\/?a|not applicable|null|undefined)$/i.test(text);
-  }
-
-  private async repairDescriptionRepeatDecisions(responseText: string, analysis: DoormatAnalysis, preferredModel?: string): Promise<string> {
-    const root = this.asRecord(this.parseJson(responseText));
-    if (!root) return responseText;
-    const doormatsByIndex = new Map<number, Record<string, unknown>>();
-    for (const rawDoormat of this.asArray(root['doormats'])) {
-      const doormat = this.asRecord(rawDoormat);
-      const index = this.toPositiveInteger(doormat?.['doormat_index']);
-      if (doormat && index) doormatsByIndex.set(index, doormat);
-    }
-    const candidates = analysis.summaries.flatMap((summary) => {
-      const doormat = doormatsByIndex.get(summary.index);
-      if (!doormat) return [];
-      const existingIssue = this.asArray(doormat['issues']).some((rawIssue) => this.cleanString(this.asRecord(rawIssue)?.['issue_category']) === 'description-repeats-link-text');
-      const decision = this.asArray(doormat['issue_decisions'])
-        .map((rawDecision) => this.asRecord(rawDecision))
-        .find((item) => this.cleanString(item?.['issue_id']) === 'description-repeats-link-text');
-      if (existingIssue || this.cleanString(decision?.['decision']) === 'applies') return [];
-      const overlap = this.getDescriptionRepeatCandidate(summary);
-      return overlap ? [{ summary, doormat, decision, overlap }] : [];
-    });
-    if (!candidates.length) return responseText;
-
-    try {
-      const response = await this.openRouter.sendMessages(
-        [
-          {
-            role: 'system',
-            content: [
-              'You repair only topic doormat description-repetition decisions. Return JSON only.',
-              'Do not re-analyze unrelated doormats or issues.',
-              'Confirm applies only when the description substantially restates the link text and adds little distinct decision-making information.',
-              'If applies, include a complete description-repeats-link-text issue with description, evidence, recommendation, and severity.',
-            ].join('\n'),
-          },
-          {
-            role: 'user',
-            content: JSON.stringify({
-              requiredShape: '{ "repairs": [{ "doormat_index": number, "decision": "applies|does_not_apply|not_applicable", "reason": string, "issue": object }] }',
-              candidates: candidates.map((candidate) => ({
-                doormat_index: candidate.summary.index,
-                link_text: candidate.summary.linkText,
-                description: candidate.summary.description,
-                current_decision: this.cleanString(candidate.decision?.['decision']) || 'missing',
-                current_reason: this.cleanString(candidate.decision?.['reason']),
-                overlap_tokens: candidate.overlap.tokens,
-                local_guardrail_reason: candidate.overlap.reason,
-              })),
-            }),
-          },
-        ],
-        preferredModel,
-        0,
-      );
-      const repairRoot = this.asRecord(this.parseJson(response.choices?.[0]?.message?.content ?? ''));
-      for (const rawRepair of this.asArray(repairRoot?.['repairs'])) {
-        const repair = this.asRecord(rawRepair);
-        const index = this.toPositiveInteger(repair?.['doormat_index']);
-        const candidate = candidates.find((item) => item.summary.index === index);
-        const decisionValue = this.cleanString(repair?.['decision']);
-        if (!candidate || !new Set(['applies', 'does_not_apply', 'not_applicable']).has(decisionValue)) continue;
-        this.upsertIssueDecision(candidate.doormat, {
-          issue_id: 'description-repeats-link-text',
-          decision: decisionValue,
-          reason: this.cleanString(repair?.['reason']),
-        });
-        if (decisionValue !== 'applies') continue;
-        const issue = this.asRecord(repair?.['issue']);
-        if (!issue) continue;
-        issue['issue_category'] = 'description-repeats-link-text';
-        if (!this.cleanString(issue['description']) || !this.hasUsableIssueText(issue['evidence']) || !this.hasUsableIssueText(issue['recommendation']) || !this.normalizeSeverity(issue['severity']))
-          continue;
-        const issues = this.asArray(candidate.doormat['issues']);
-        issues.push(issue);
-        candidate.doormat['issues'] = issues;
-      }
-    } catch (error) {
-      console.warn('[Doormat analysis] Targeted repetition-decision repair failed.', error);
-    }
-    return JSON.stringify(root);
-  }
-
-  private upsertIssueDecision(doormat: Record<string, unknown>, decision: Record<string, unknown>): void {
-    const decisions = this.asArray(doormat['issue_decisions']);
-    const index = decisions.findIndex((rawDecision) => this.cleanString(this.asRecord(rawDecision)?.['issue_id']) === this.cleanString(decision['issue_id']));
-    if (index >= 0) decisions[index] = decision;
-    else decisions.push(decision);
-    doormat['issue_decisions'] = decisions;
-  }
-
-  private getDescriptionRepeatCandidate(summary: DoormatSummary): { reason: string; tokens: string[] } | null {
-    const linkTokens = this.getDescriptionRepeatTokens(summary.linkText);
-    const descriptionTokens = this.getDescriptionRepeatTokens(summary.description);
-    if (linkTokens.length < 2 || descriptionTokens.length < 2) return null;
-    const linkSet = new Set(linkTokens);
-    const overlap = descriptionTokens.filter((token) => linkSet.has(token));
-    const distinct = descriptionTokens.filter((token) => !linkSet.has(token));
-    if (overlap.length >= 2 && overlap.length / descriptionTokens.length >= 0.67 && overlap.length / linkTokens.length >= 0.4 && distinct.length <= 1) {
-      return { reason: 'The description has high token overlap with the link text and adds little distinct information.', tokens: overlap };
-    }
-    return null;
-  }
-
-  private getDescriptionRepeatTokens(value: string): string[] {
-    const extraStopWords = new Set([
-      'find',
-      'learn',
-      'information',
-      'info',
-      'about',
-      'how',
-      'what',
-      'when',
-      'where',
-      'why',
-      'savoir',
-      'renseignement',
-      'renseignements',
-      'informations',
-      'comment',
-      'quand',
-      'quoi',
-      'ou',
-      'pourquoi',
-    ]);
-    return [
-      ...new Set(
-        this.normalizeDestinationText(value)
-          .split(/\s+/)
-          .filter((token) => token.length > 2 && !this.destinationStopWords.has(token) && !extraStopWords.has(token)),
-      ),
-    ];
   }
 
   private normalizeIssueCategoryKey(value: unknown): string {
@@ -2337,7 +2310,7 @@ export class DoormatAnalysisService {
     }
 
     const current = this.projectState.getDoormatIssuesReport(pagePath);
-    if (!current || current.analyzedAt !== report.analyzedAt || current.analyzedHtmlHash !== report.analyzedHtmlHash) {
+    if (current?.analyzedAt !== report.analyzedAt || current?.analyzedHtmlHash !== report.analyzedHtmlHash) {
       this.setFrenchTranslationStatus(pagePath, translationRunId, 'failed');
       return;
     }

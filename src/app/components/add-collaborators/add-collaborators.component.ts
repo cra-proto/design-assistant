@@ -70,7 +70,7 @@ export class AddCollaboratorsComponent {
   /**  Remove collaborator (with confirmation for removing self) */
   protected removeCollaborator(collab: GitHubUser) {
     const currentUser = this.signInService.user();
-    if (currentUser && collab.id === currentUser.id) {
+    if (collab.id === currentUser?.id) {
       this.confirmationService.confirm({
         key: 'collab',
         icon: 'pi pi-exclamation-triangle',

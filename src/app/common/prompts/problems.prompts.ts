@@ -1,7 +1,7 @@
-import { OutputKey, ProblemPromptKey, PromptConfig, RoleKey } from './prompt.model';
+import { OutputKey, ProblemsPromptKey, PromptConfig, RoleKey } from './_prompt.enum';
 
-export const ProblemPrompts: Record<ProblemPromptKey, PromptConfig> = {
-  [ProblemPromptKey.AlertsProblems]: {
+export const ProblemPrompts = {
+  [ProblemsPromptKey.AlertsProblems]: {
     role: RoleKey.ContentDesigner,
     // Some exceptions are intentionally repeated in the category and output rules
     // because the model previously ignored or narrowed single mentions.
@@ -147,243 +147,33 @@ Return issue reports only. Do not rewrite alert HTML.
 }`,
     available: false,
   },
-  [ProblemPromptKey.DoormatIssues]: {
+  [ProblemsPromptKey.DoormatIssues]: {
     role: RoleKey.ContentDesigner,
-    task: `---
-name: topic-doormats-issues
-description: >
-  Analyze GCWeb topic doormats for content, structure, consistency, and
-  destination issues. Use for issue reporting only.
----
-
-# Topic Doormat Issue Analysis
-
-Use this skill for issue analysis of topic doormat sets.
-
-## Instructions
-
-- Use the issue taxonomy resource as the authoritative ruleset
-- Use the issues output schema as the required response shape
-- Run deterministic structural checks first, then judgment/editorial checks
-- Evaluate each doormat independently. Use the same reporting threshold for
-  every doormat, regardless of whether other doormats have obvious issues.
-- For \`link-name-not-unique\`, compare every doormat link name with every other
-  link name in the complete doormat set. Report the issue when links to
-  different destinations are identical, nearly identical, or rely on generic
-  wording that does not communicate a meaningful difference in topic, task,
-  audience, product or service, or destination purpose. Use the supplied
-  destination title, H1, and destination context to understand the intended
-  distinction and to recommend wording that exposes it.
-- Do not report \`link-name-not-unique\` merely because link names share a useful
-  keyword or grammatical pattern. The issue applies only when the link names
-  themselves do not give people distinct choices. Matching link text for the
-  same destination is not a uniqueness issue. When the issue applies, report
-  it on every affected doormat and identify the compared doormat link in the
-  evidence.
-- For every doormat, return \`issue_decisions\` with one decision for each
-  required model-owned per-doormat check in the output schema. Complete these
-  decisions before writing the \`issues\` array. If a decision is \`applies\`, add
-  the corresponding issue to \`issues\` unless another instruction says AIDA
-  owns or derives that issue.
-- Treat caller-provided H2 section metadata as authoritative for section-local
-  doormat numbering and the 9-doormat limit
-- AIDA applies the 9-doormat limit per H2 section locally. Do not assess or return \`too-many-doormats-in-section\` from the model
-- Apply consistency checks within the caller-provided H2 section unless the
-  taxonomy explicitly scopes a check more broadly
-- Audit link name style within each H2 section. Report a section-level mixed
-  link name style by returning exactly one \`detected_link_text_style\` for every
-  doormat. Classify using the CRA link name style options: \`topic\`,
-  \`product-or-service\`, \`action\`, \`audience-group\`, or \`mixed-or-unclear\`.
-  Link name style is the primary style consistency requirement because link
-  names are the first scannable part of a doormat set.
-- Unless runtime instructions say the description-style primary issue flag is
-  enabled, treat description style as secondary rewrite guidance. Return
-  exactly one \`description_rewrite_guidance\` value for every doormat. Prefer
-  retaining accurate phrase-style descriptions when they are clear. Do not
-  recommend converting descriptions to keyword lists unless that materially
-  improves scanning for a description with several distinct concepts.
-- Unless runtime instructions say the description-style primary issue flag is
-  enabled, do not return \`mixed-description-style-in-section\`,
-  \`description-incorrect-style\`, or \`inconsistent-description-style\`; AIDA does
-  not use description style classification as a primary issue driver by
-  default.
-- Classify link names as \`topic\` when they name a broad subject area or
-  information category, such as "Arts and media", "History and heritage",
-  "Cultural trade and investment", or "Sport".
-- Classify link names as \`product-or-service\` when they name a product, program,
-  plan, benefit, credit, form, tool, service, or account, such as "Registered
-  retirement savings plan", "Tax-free savings accounts", "Registered education
-  savings plan", "Registered disability savings plan", or "First home savings
-  account".
-- Classify link names as \`action\` when they are framed as an action the user can
-  take or a task they can complete, such as "Notify the CRA of the date of
-  death", "Apply for the CPP/QPP death benefit", "Represent someone who died",
-  or "Apply for a clearance certificate".
-- Classify gerund link names such as "Filing a trust return" or "Submitting
-  documents online" as \`topic\` when they frame the destination as how to or
-  instructions for a task. Do not classify a gerund as \`action\` only because
-  the underlying subject is a task. Classify only imperative task commands such
-  as "File a trust return" or "Submit documents online" as \`action\`, unless
-  destination evidence clearly shows the gerund link is being used as a direct
-  transactional entry point.
-- Classify link names as \`audience-group\` when they are framed as an audience or
-  user group, such as "Individuals", "Businesses", "Charitable organizations",
-  "Non-Canadians", or "Tax professionals".
-- Return one \`destination_link_relationship\` and one
-  \`destination_link_relationship_basis\` for every doormat by comparing meaning
-  and information scent with the supplied destination title and H1. Use
-  \`analysisLinkText\` and \`analysisDescription\` for this comparison when they
-  are present; those fields remove doormat labels from the doormat text.
-  Added action wording, shortened wording, grammatical inflection, acronyms,
-  and program terminology are accurate when they preserve meaning. Use
-  \`materially-different\` only for a different topic, product/service, action,
-  audience, or scope.
-  Pair it with \`conflicting-core-concept\` only when a core concept actually
-  conflicts, and explain the conflict in \`destination_link_relationship_reason\`.
-- Do not return \`inconsistent-link-name-style\`,
-  \`mixed-link-name-styles-in-section\`, or
-  \`link-name-too-different-from-destination-title\`. AIDA derives those issues
-  from the required classifications.
-- Use caller-provided \`linkTextCharacterCount\` and
-  \`descriptionCharacterCount\` values when present; do not recalculate
-  character counts from HTML
-- Use caller-provided \`destinationPageTitle\` and \`destinationPageHeading\` values
-  as destination context when present, especially for
-  \`link-name-too-different-from-destination-title\`. Do not invent destination
-  titles or headings when these values are absent.
-- For every doormat, return \`destination_content_assessment\` before reporting
-  issues. Use only the supplied \`destinationContext.elements\` IDs. When
-  \`destinationContext.pageType\` is \`topic\` or \`subway\`, AIDA supplies the
-  destination page's own doormat choices as \`doormat-*\` elements; treat those
-  as the primary compact destination information because the important content
-  on a topic or subway page is the set of doormats. For ordinary content pages,
-  AIDA supplies intro paragraphs and H2 headings instead. First select the
-  supplied elements that contain information users need to decide whether to
-  follow the doormat. Then identify which important elements are covered by
-  \`analysisLinkText\` and \`analysisDescription\` when present, otherwise the link
-  text and description, and which are missing.
-- Do not treat every destination H2 as important. Secondary navigation,
-  supporting details, and information users can reasonably discover after
-  choosing the destination are not content gaps.
-- For topic and subway destinations, the supplied elements may include both
-  introductory paragraphs and destination navigation choices. Select only a
-  small, representative set of primary reasons someone might choose the
-  destination. Do not require the source doormat to reproduce every destination
-  section or navigation choice.
-- Whenever destination intro elements are supplied, include at least one
-  \`intro-*\` ID in \`important_element_ids\`. Choose the intro candidate that best
-  explains the broad destination subject or purpose. Do not choose an alert,
-  deadline, former name, lifecycle notice, or administrative paragraph when a
-  more representative purpose paragraph is available. This requirement forces
-  evaluation of the best intro candidate; it does not mean that the intro must
-  be missing from the source doormat.
-- Judge whether the complete visible source doormat gives representative
-  information scent: it should reflect what is on the destination and the
-  important reasons someone may want to select it. The link name can contribute
-  destination context, while the description can focus its limited characters
-  on useful things people can do or learn. Do not require both a definition and
-  a task summary when the combined doormat already supports an informed choice.
-- For every important element that is not covered by the visible doormat,
-  return exactly one \`gap_relevance_checks\` item. Classify its information role,
-  then explicitly determine whether the detail is already represented, is
-  required before navigation, and changes whether the reader should choose the
-  destination.
-  Administrative context, supporting details, and procedures that users
-  normally learn after clicking are not content gaps.
-- Treat the complete visible doormat as evidence when deciding
-  \`represented_by_doormat\`: its link text, description, labels, and any supplied
-  \`fieldflowPrompt\`. The existence of a Fieldflow dropdown does not automatically
-  mean destination information is covered. Judge whether the link text,
-  description, labels, and dropdown prompt together give enough at-a-scan
-  information to decide whether to use the doormat and its dropdown.
-- Set \`decision\` to \`content-gap\` only when \`represented_by_doormat\` is
-  false, \`required_before_navigation\` is true,
-  \`changes_destination_choice\` is true, and \`information_role\` is
-  \`destination-purpose\`, \`audience-or-eligibility\`, or
-  \`scope-or-precondition\`. Otherwise use \`not-a-content-gap\` or
-  \`uncertain\`. The \`missing_important_element_ids\` array must contain
-  exactly the element IDs whose relevance check results in \`content-gap\`.
-- For doormats about a benefit, program, credit, rebate, payment, allowance,
-  relief measure, service, form, or tool, do not require the doormat to list
-  every expected destination facet such as who is eligible, what the program
-  is, and how to apply, file, or use it. Treat those facets as covered when
-  they are clearly implied by the link text and description together. Report a
-  content gap only when a missing facet changes whether users can decide that
-  this destination is relevant.
-- Doormat labels are acceptable. Do not report \`misdirected-link\` only because
-  of a label or because the destination is closed, archived, replaced,
-  inactive, or no longer available. Judge the non-label portion of the link
-  against the destination title/H1 by meaning and information scent, not exact
-  wording.
-- Do not treat a destination label/status line as a doormat content gap
-  when the doormat already exposes that same label/status state in its label or
-  visible item text.
-- Doormat labels may carry lifecycle or status information such as Closed,
-  No longer available, Formerly, Replaced, New, or Updated. Do not require the
-  doormat description to repeat lifecycle/status information when it is already
-  exposed in the doormat label or visible doormat text. Evaluate the description
-  for whether it explains the destination page's broad subject, purpose, or
-  task, not whether it repeats the label.
-- When the link text is a program, benefit, credit, rebate, payment, allowance,
-  or relief name, do not automatically treat the name as either sufficient or
-  insufficient. Judge the link name, labels, description, and Fieldflow prompt
-  together. A description focused on status, timing, eligibility, or residual
-  filing context is acceptable when that focus still represents a primary
-  reason to choose the destination; report a gap only when the combined doormat
-  is materially too narrow to represent the destination.
-- When \`destinationContext.status\` is not \`available\`, return empty arrays for
-  all destination content assessment fields.
-- Do not return \`description-missing-needed-information\`. AIDA reports that
-  issue only when \`missing_important_element_ids\` contains IDs grounded in the
-  supplied destination context.
-- Report \`description-lacks-clarity\` only when the wording itself is ambiguous.
-  Return the exact ambiguous wording in \`evidence_details.unclear_phrase\` and
-  explain the competing interpretations in
-  \`evidence_details.ambiguity_explanation\`. Generic wording, missing detail,
-  repetition, or failure to summarize destination content are not clarity
-  issues.
-- Do not report \`misdirected-link\` from URL path structure or assumptions about
-  where a page belongs in the site hierarchy. When the non-label link name
-  matches the destination title or H1 in meaning, do not report it as
-  misdirected. Section suitability is handled by AIDA's IA checks.
-- For \`link-name-too-different-from-destination-title\`, compare meaning and
-  information scent, not exact wording. Ignore boilerplate suffixes such as
-  \`- Canada.ca\`. It is acceptable for the link name wording to be shortened or
-  adjusted to match the doormat style on the page. Report this issue only when
-  the link name is misleading, points to a different topic, product/service,
-  action, audience, or no longer gives users the same destination scent as the
-  destination title or heading.
-- Do not report \`broken-link\`, \`redirected-link\`, \`link-name-too-long\`, \`description-too-long\`,
-  \`link-name-trailing-punctuation\`, \`description-trailing-punctuation\`,
-  \`description-uses-first-or-second-person\`, \`duplicate-link-in-most-requested\`,
-  \`missing-needed-doormat\`, \`unnecessary-doormat\`, or
-  \`repeated-description-opening\`, or \`too-many-doormats-in-section\`; AIDA calculates and reports those issues
-  deterministically from the extracted doormat text, Most requested links,
-  destination HTTP status or verified redirect, IA child-page relationships,
-  page-view data, and character counts
-- Return JSON only
-- Report issues per affected doormat
-- Report section-level problems in \`section_issues\` rather than repeating
-  them on each doormat
-- Include evidence whenever the taxonomy asks for evidence
-- Keep evidence concise. For section-level issues, summarize the pattern and
-  include only representative doormat numbers instead of quoting full
-  descriptions
-- AIDA checks model-owned issues for missing evidence or recommendation after
-  the response is parsed. Empty strings and dash-only placeholders are treated
-  as missing. AIDA sends only those incomplete issue fields back to the model
-  for repair; if repair still does not provide usable text, AIDA keeps the
-  issue visible and displays "No AI evidence was received." or "No AI
-  recommendation was received." for the missing field.
-- Do not include destination URLs or "Most requested: n/a" in evidence unless
-  the issue depends on links, destination matching, duplicate links, or
-  destination context
-
-Do not invent issue categories outside the taxonomy unless the issue is
-important and no existing category fits.
-
-If this file conflicts with the issue taxonomy or output schema, follow the
-taxonomy or schema.`,
+    task: {
+      sections: [
+        {
+          key: 'purpose',
+          label: 'dev.prompts.doormatIssues.purpose',
+          content: `# Topic doormat issue analysis
+Analyze every supplied doormat in the current H2 section.`,
+        },
+        {
+          key: 'analysisInstructions',
+          label: 'dev.prompts.doormatIssues.analysisInstructions',
+          content: `- Evaluate every doormat independently using the same reporting threshold.
+- Treat caller-provided indexes, section metadata, character counts, link
+  text, descriptions, destination context, and opposite-language data as
+  authoritative.
+- Keep evidence concise and grounded in supplied content.`,
+        },
+        {
+          key: 'precedence',
+          label: 'dev.prompts.doormatIssues.precedence',
+          content: `If this task conflicts with the issue contract or output schema, follow the
+contract or schema.`,
+        },
+      ],
+    },
     rubric: [],
     output: OutputKey.Json,
     jsonSchema: `{
@@ -659,7 +449,40 @@ taxonomy or schema.`,
             "description": "Required audit decisions for model-owned per-doormat issue checks. Include one decision for every required issue ID, even when the issue does not apply.",
             "items": {
               "type": "object",
-              "required": ["issue_id", "decision", "reason"],
+              "required": ["issue_id", "decision"],
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "issue_id": { "not": { "const": "description-repeats-link-text" } }
+                    },
+                    "required": ["issue_id"]
+                  },
+                  "then": {
+                    "required": ["reason"],
+                    "properties": {
+                      "reason": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                },
+                {
+                  "if": {
+                    "properties": {
+                      "issue_id": { "const": "description-repeats-link-text" },
+                      "decision": { "enum": ["applies", "does_not_apply"] }
+                    },
+                    "required": ["issue_id", "decision"]
+                  },
+                  "then": {
+                    "required": [
+                      "link_meaning",
+                      "description_meaning",
+                      "description_added_information",
+                      "adds_distinct_information"
+                    ]
+                  }
+                }
+              ],
               "properties": {
                 "issue_id": {
                   "type": "string",
@@ -688,6 +511,25 @@ taxonomy or schema.`,
                 },
                 "reason": {
                   "type": "string"
+                },
+                "link_meaning": {
+                  "type": "string",
+                  "description": "Required for description-repeats-link-text when the description is non-empty. Summarize the meaning of the link name."
+                },
+                "description_meaning": {
+                  "type": "string",
+                  "description": "Required for description-repeats-link-text when the description is non-empty. Summarize the meaning of the description."
+                },
+                "description_added_information": {
+                  "type": "array",
+                  "description": "Required for description-repeats-link-text. Concrete information not already communicated or clearly implied by the link name.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "adds_distinct_information": {
+                  "type": "boolean",
+                  "description": "Required for description-repeats-link-text. True only when description_added_information contains concrete added meaning."
                 }
               }
             }
@@ -800,5 +642,309 @@ taxonomy or schema.`,
   }
 }`,
     available: false,
+    pipeline: {
+      compactCategoryKeys: ['id', 'label', 'group', 'severity', 'condition', 'recommendation', 'reporting', 'evidence_required', 'severity_override'],
+      modelContract: {
+        evidence_style: {
+          instruction: 'Keep evidence concise. Do not quote full doormat descriptions unless the exact wording is needed to prove the issue.',
+          section_level_issues: 'Aim for under 180 characters. Summarize the pattern and include only representative doormat numbers. Do not list every doormat.',
+          doormat_level_issues: 'Keep evidence concise. State the concrete fact and avoid repeating full link text or description text unless needed.',
+          url_evidence:
+            "Do not include doormat_href, most_requested_href, destination URLs, or 'Most requested: n/a' in evidence unless the issue depends on broken links, misdirected links, duplicate links, destination-title comparison, or destination context.",
+          mixed_description_style:
+            'Unless runtime instructions say the description-style primary issue flag is enabled, do not report mixed-description-style-in-section. Description style is secondary rewrite guidance, not a primary issue driver by default.',
+          runtime_missing_field_guardrail:
+            "AIDA treats empty strings and dash-only placeholders as missing evidence or recommendation for model-owned issues. It sends only the incomplete issue fields back to the model for repair. If repair still returns unusable text, AIDA keeps the issue visible and displays 'No AI evidence was received.' or 'No AI recommendation was received.' for the missing field.",
+        },
+        runtime_editorial_evidence_overrides: {
+          'description-lacks-clarity':
+            'Report only genuinely ambiguous wording. evidence_details.unclear_phrase must quote an exact phrase from the description and evidence_details.ambiguity_explanation must explain competing interpretations. Generic wording, missing detail, repetition, and incomplete destination coverage are not clarity issues.',
+          'description-list-punctuation-ambiguity':
+            "Report only when list punctuation creates at least two materially different plausible readings. evidence_details.ambiguous_span must quote an exact span from the description, and first_possible_reading and second_possible_reading must state the two different interpretations. The presence or absence of 'and', 'et', or an Oxford comma alone is not evidence of ambiguity.",
+          'link-name-not-unique':
+            'Compare every doormat link name with every other link name in the same H2 section. For different destinations, report identical or near-identical names and names that do not clearly communicate the different information or tasks users can find or do on those pages. Use destination title, H1, and destination context to confirm the intended distinction. Do not flag shared keywords or a consistent grammatical pattern when each name still provides a distinct choice. Matching text for the same destination is not a uniqueness issue. Report the issue on the affected doormat and identify the compared link name and missing destination distinction in the evidence.',
+          'misdirected-link':
+            "Do not infer misdirection from URL path structure, site hierarchy, section placement, labels, or closed/archived/replaced destination states. Doormat labels are acceptable when the substantive link text still matches the destination title or H1 in meaning. Do not require exact wording. Section suitability is handled by AIDA's IA checks.",
+        },
+        required_per_doormat_issue_decisions: {
+          instruction:
+            "For every doormat, return issue_decisions with exactly one decision for each listed model-owned per-doormat check. Complete these decisions before writing the issues array. Do not let the presence or absence of severe issues on one doormat change the threshold for another doormat. For description-repeats-link-text on a non-empty description, also return link_meaning, description_meaning, description_added_information, and adds_distinct_information. Judge meaning, not word overlap. Apply an information-loss test: list only concrete information users would lose if the description were removed that is not already communicated or clearly implied by the link name. Synonyms, grammatical expansion, and already-implied concepts are not added information. When adds_distinct_information is false, description_added_information must be empty and the decision must be applies. When true, description_added_information must contain at least one concrete item and the decision must be does_not_apply. Example: for the link 'What's new and updated for payroll', 'Recent developments and announcements' adds no distinct information, while 'Legislative changes, CRA administrative policies, consultations and upcoming webinars' adds concrete scope. For an empty description, use not_applicable.",
+          decision_values: ['applies', 'does_not_apply', 'not_applicable'],
+          issue_ids: [
+            'missing-description',
+            'description-uses-icons-or-images',
+            'description-special-formatting',
+            'description-capitalization',
+            'description-list-separators',
+            'description-list-punctuation-ambiguity',
+            'misdirected-link',
+            'link-name-lacks-clarity',
+            'link-name-not-unique',
+            'description-lacks-clarity',
+            'description-repeats-link-text',
+            'duplicate-or-near-duplicate-description',
+            'enhancement-label-not-needed',
+            'enhancement-label-wrong-type',
+          ],
+        },
+        style_detection: {
+          required: true,
+          link_text_styles: ['topic', 'product-or-service', 'action', 'audience-group', 'mixed-or-unclear'],
+          link_text_style_definitions: {
+            topic: 'A broad subject area or information category that names what the destination is about, such as Arts and media, History and heritage, Cultural trade and investment, or Sport.',
+            'product-or-service':
+              'A named product, program, plan, benefit, credit, form, tool, service, or account, such as Registered retirement savings plan, Tax-free savings accounts, Registered education savings plan, Registered disability savings plan, or First home savings account.',
+            action:
+              'A link name framed as an imperative action the user can take or a task they can complete, such as Notify the CRA of the date of death, Apply for the CPP/QPP death benefit, Represent someone who died, or Apply for a clearance certificate. Classify gerund link names such as Filing a trust return or Submitting documents online as topic when they frame the destination as how to or instructions for a task. Do not classify a gerund as action only because the underlying subject is a task, unless destination evidence clearly shows the gerund link is being used as a direct transactional entry point.',
+            'audience-group': 'A link name framed as an audience or user group, such as Individuals, Businesses, Charitable organizations, Non-Canadians, or Tax professionals.',
+            'mixed-or-unclear': 'Use only when the link name genuinely cannot be assigned one of the other styles.',
+          },
+          instruction:
+            'Return exactly one allowed detected_link_text_style for every doormat. Link text style is the primary style consistency contract. Unless runtime instructions say the description-style primary issue flag is enabled, return description_rewrite_guidance for descriptions and do not use description style as a primary consistency issue. AIDA aggregates link style classifications into section mixes and individual outliers. Do not return mixed-link-name-styles-in-section or inconsistent-link-name-style directly.',
+        },
+        destination_content_assessment: {
+          required: true,
+          instruction:
+            'For every doormat, assess the supplied destinationContext before reporting issues. Select important_element_ids only from supplied destinationContext.elements IDs. For topic and subway destinations, AIDA supplies both introductory paragraph candidates and destination navigation choices. Select only a small, representative set of primary reasons someone might choose the destination; do not require the source doormat to reproduce every destination section or navigation choice. Whenever intro elements are supplied, important_element_ids must include at least one intro ID. Choose the intro candidate that best explains the broad destination subject or purpose; do not choose an alert, deadline, former name, lifecycle notice, or administrative paragraph when a more representative purpose paragraph is available. This forces evaluation of the best intro candidate but does not mean it must be missing from the source doormat. For ordinary content pages, AIDA supplies intro and H2 element IDs instead; do not select every H2 automatically. Mark an element important only when users need it to decide whether this destination is relevant. Compare analysisLinkText and analysisDescription when present, otherwise compare link text and description, when determining coverage. Treat the complete visible source doormat as coverage evidence: link text, description, labels, and fieldflowPrompt. The existence of a Fieldflow dropdown does not automatically mean destination information is covered. Judge whether the visible doormat and dropdown prompt together give enough at-a-scan information to decide whether to use the doormat and its dropdown. Judge representative information scent rather than requiring a fixed formula: the link name can contribute destination context, while the description can focus its limited characters on important things people can do or learn. Do not require both a definition and a task summary when the combined doormat already supports an informed choice. Doormat labels may carry lifecycle or status information such as Closed, No longer available, Formerly, Replaced, New, or Updated. Do not require the doormat description to repeat lifecycle/status information when it is already exposed in the doormat label or visible doormat text. When the link text is a program, benefit, credit, rebate, payment, allowance, or relief name, do not automatically treat the name as either sufficient or insufficient. A description focused on status, timing, eligibility, or residual filing context is acceptable when that focus still represents a primary reason to choose the destination; report a gap only when the combined doormat is materially too narrow to represent the destination. For every important element that is not covered, return exactly one gap_relevance_checks item. A content gap requires information_role destination-purpose, audience-or-eligibility, or scope-or-precondition; represented_by_doormat false; required_before_navigation true; changes_destination_choice true; decision content-gap; and a non-empty reason. Administrative context, supporting details, and procedures learned after clicking are not content gaps. missing_important_element_ids must contain exactly the element IDs whose relevance checks pass all of those gates. When destinationContext.status is not available, return empty arrays, including gap_relevance_checks.',
+          model_must_not_report:
+            'Do not return description-missing-needed-information as an issue. AIDA validates the assessment IDs against the extracted destination context and creates the issue locally.',
+          important_element_examples: [
+            'A primary audience or eligibility condition needed to know whether the destination applies.',
+            'A major task, service, option, deadline, document, or outcome needed to distinguish the destination.',
+            'A destination section that materially changes what users should expect after following the link.',
+          ],
+          not_important_by_default: [
+            'Every H2 merely because it exists.',
+            'Secondary navigation, contact information, related links, or supporting details.',
+            'Information users can reasonably discover after they have correctly chosen the destination.',
+          ],
+        },
+        destination_link_relationship: {
+          required: true,
+          allowed_values: ['equivalent', 'narrower-but-accurate', 'broader-but-accurate', 'materially-different', 'unavailable'],
+          allowed_bases: [
+            'literal-match',
+            'phrase-containment',
+            'grammatical-variant',
+            'synonym-or-paraphrase',
+            'acronym-or-program-term',
+            'compatible-scope',
+            'conflicting-core-concept',
+            'unavailable',
+          ],
+          instruction:
+            'Compare link meaning and information scent with the supplied destination title and H1. Use analysisLinkText and analysisDescription for this comparison when present; those fields remove doormat labels from the doormat text. Added action wording, shortened wording, grammatical inflection, synonyms, paraphrases, acronyms, and program terminology remain accurate when they preserve meaning. Return the relationship basis separately. Use materially-different with conflicting-core-concept only for a different topic, product/service, action, audience, or scope and explain the conflict in destination_link_relationship_reason. AIDA creates link-name-too-different-from-destination-title only from that grounded pair.',
+        },
+        style_inconsistency_reporting: {
+          minimum_standard:
+            'Do not report a style inconsistency just because descriptions are not identical. Unless runtime instructions say the description-style primary issue flag is enabled, description style is secondary rewrite guidance. Use description_rewrite_guidance to recommend the smallest useful edit and preserve clear phrases. Link text style remains the primary consistency contract.',
+          dominant_style_required: true,
+          outlier_only_reporting: true,
+          mixed_section_reporting_allowed: 'Only when runtime instructions say the description-style primary issue flag is enabled and the mix materially reduces scannability or comparison.',
+          different_style_required: true,
+          same_style_is_not_inconsistent: 'If dominant_style and outlier_style are the same link style label, do not report inconsistent-link-name-style.',
+          description_style_issue_ids:
+            'Return description-incorrect-style, mixed-description-style-in-section, or inconsistent-description-style only when runtime instructions say the description-style primary issue flag is enabled.',
+          forbidden_style_evidence_terms: ['verbose', 'longer', 'more detailed', 'more complex', 'length', 'too long', 'long'],
+          do_not_report_when: [
+            'Most or all doormats would receive the same style inconsistency issue.',
+            'The issue depends only on description style classification.',
+            'The only evidence is that descriptions have different topics, lengths, or wording.',
+            'The only evidence is that one description is longer, more detailed, or more complex than descriptions in the same style category.',
+            'The doormat has description-too-long and the style concern depends on the description being long, verbose, detailed, or complex.',
+            "The style difference does not reduce clarity, scannability, or the user's ability to compare choices.",
+          ],
+          use_other_issue_instead: [
+            'Use description-too-long for length issues.',
+            'Use description-lacks-clarity for unclear descriptions. For incomplete descriptions, return a grounded destination_content_assessment so AIDA can determine whether a content-gap issue applies.',
+            'Use description_rewrite_guidance when a description would benefit from phrase retention, tightening, specificity, or conversion to a list.',
+          ],
+          evidence_required: ['dominant_style', 'outlier_style', 'why_this_doormat_is_an_outlier'],
+          evidence_format:
+            'Evidence for link style outlier inconsistency must explicitly state dominant_style and outlier_style using two different values from the allowed link style list. Keep evidence concise. Do not use length, verbosity, detail level, or complexity as the reason.',
+          severity_default: 'Low',
+          severity_escalation: 'Use Medium only when the outlier style makes the doormat harder to compare with the rest of the set.',
+        },
+        link_name_style_reporting: {
+          minimum_standard:
+            'Return detected_link_text_style for every doormat using the CRA link name style options: topic, product-or-service, action, audience-group, or mixed-or-unclear. AIDA uses mixed-link-name-styles-in-section when an H2 section has multiple represented styles and inconsistent-link-name-style only for one or two outliers from a dominant style.',
+          reporting:
+            'Do not return mixed-link-name-styles-in-section or inconsistent-link-name-style directly. AIDA derives them from the classifications and does not report individual outliers when the section is mixed.',
+          do_not_report_when: [
+            'Most or all doormats in the section would receive the same link-name style issue.',
+            'The section is internally consistent even if another section uses a different style.',
+            'The only issue is that the link text is too long.',
+          ],
+        },
+      },
+      modelIssueCategories: [
+        {
+          id: 'misdirected-link',
+          group: 'Link code issue',
+          label: 'Misdirected link',
+          severity: 'High',
+          condition: 'The doormat link points to the wrong page or wrong anchored location for the substantive, non-label meaning of the link text and description.',
+          recommendation: 'Update the href so the doormat points to the intended destination page or anchor.',
+          reporting:
+            'Report only when the non-label portion of the doormat points to a different destination topic, product/service, action, audience, or scope than the destination title or H1. Do not report because a destination is closed, archived, replaced, inactive, no longer available, or carries a visible label. Do not require exact title/H1 wording when the meaning and information scent match.',
+        },
+        {
+          id: 'link-name-lacks-clarity',
+          group: 'Link name',
+          label: 'Link name lacks clarity',
+          severity: 'High',
+          condition: 'The link text does not provide a clear choice or does not help users decide whether the destination is relevant.',
+          recommendation: 'Rewrite the link text so it clearly identifies the destination information, service, task, or audience.',
+        },
+        {
+          id: 'link-name-not-unique',
+          group: 'Link name',
+          label: 'Link name is not distinct enough',
+          severity: 'High',
+          condition:
+            'Compared with other doormat links in the same H2 section, links to different destinations are identical, nearly identical, or do not clearly communicate the different information or tasks users can find or do on those pages. Shared keywords and consistent grammatical patterns are acceptable when each link still provides a distinct choice. Matching link text for the same destination is not a uniqueness issue.',
+          recommendation:
+            'Revise each link name so it clearly identifies the distinct information or task available at its destination. Use the destination title, H1, and purpose context to add the shortest meaningful distinguishing words. The link does not need to exactly match the destination page title or be unique across Canada.ca.',
+          reporting:
+            'Report this issue on an affected doormat. In the evidence, identify the other doormat link name being compared and state which destination distinction the link texts fail to communicate.',
+        },
+        {
+          id: 'description-lacks-clarity',
+          group: 'Description clarity',
+          label: 'Description lacks clarity',
+          severity: 'High',
+          condition:
+            'The description contains an exact phrase with at least two materially different plausible interpretations. Generic wording, missing detail, repetition, and incomplete destination coverage are not clarity issues.',
+          recommendation: 'Rewrite or repunctuate the ambiguous phrase with the smallest change that makes the intended meaning clear.',
+        },
+        {
+          id: 'description-incorrect-style',
+          group: 'Description clarity',
+          label: 'Description has an unsuitable style',
+          severity: 'Medium',
+          condition: 'Use only when runtime instructions say the description-style primary issue flag is enabled and the description form materially reduces clarity or scanning for this destination.',
+          recommendation: 'Use the description form that best communicates the destination intent. Do not force a clear phrase into a keyword list solely for consistency.',
+        },
+        {
+          id: 'description-repeats-link-text',
+          group: 'Description clarity',
+          label: 'Description repeats link text',
+          severity: 'Medium',
+          condition: 'The description substantially restates the link text without adding useful decision-making information.',
+          recommendation: 'Add useful information beyond the link text. Keep necessary repetition when it preserves scope or makes the added information clear.',
+        },
+        {
+          id: 'duplicate-or-near-duplicate-description',
+          group: 'Description clarity',
+          label: 'Duplicate description',
+          severity: 'High',
+          condition: 'Two or more doormats have identical or nearly identical descriptions.',
+          recommendation: 'Rewrite each description so users can tell the doormats apart.',
+        },
+        {
+          id: 'mixed-description-style-in-section',
+          group: 'Description clarity',
+          label: 'Mixed description styles in section',
+          severity: 'Low',
+          condition:
+            'Use only when runtime instructions say the description-style primary issue flag is enabled and the section mixes description styles in a way that materially reduces scannability or comparison.',
+          recommendation: 'Align descriptions only where the style mix reduces clarity or comparison; preserve clear phrasing that suits the destination intent.',
+          reporting: 'When the feature flag is disabled, return description_rewrite_guidance instead and do not return this issue.',
+          evidence_required: ['section_description_styles', 'representative_doormat_indexes', 'why_the_mix_reduces_scannability'],
+        },
+        {
+          id: 'inconsistent-description-style',
+          group: 'Description clarity',
+          label: 'Inconsistent description style',
+          severity: 'Low',
+          condition:
+            'Use only when runtime instructions say the description-style primary issue flag is enabled and one or two descriptions are clear outliers from a dominant section style in a way that reduces comparison.',
+          recommendation: 'Align the outlier with the section where that improves comparison, without forcing a clear phrase into a keyword list solely for consistency.',
+          evidence_required: ['dominant_style', 'outlier_style', 'why_this_doormat_is_an_outlier'],
+        },
+        {
+          id: 'description-list-punctuation-ambiguity',
+          group: 'Description clarity',
+          label: 'List punctuation creates ambiguity',
+          severity: 'Medium',
+          condition:
+            "List punctuation permits at least two materially different plausible readings of which words belong together or which concepts are separate list items. Do not report merely because a clear list includes or omits 'and', 'et', or an Oxford comma.",
+          recommendation: 'Rewrite or repunctuate the list with the smallest change that makes the intended grouping unambiguous while preserving meaning.',
+          reporting:
+            'Report only when the supplied description supports two concrete interpretations. Fixed expressions, names, combined concepts, natural task phrases, and clear serial lists are not issues.',
+          evidence_required: ['ambiguous_span', 'first_possible_reading', 'second_possible_reading'],
+        },
+        {
+          id: 'description-uses-icons-or-images',
+          group: 'Description formatting',
+          label: 'Description uses icons or images',
+          severity: 'Medium',
+          condition: 'The description contains icons, images, or image-like decorative content.',
+          recommendation: 'Use plain text only in the description.',
+        },
+        {
+          id: 'description-special-formatting',
+          group: 'Description formatting',
+          label: 'Description uses special formatting',
+          severity: 'Medium',
+          condition: 'The description contains bold, italics, bullets, or other special formatting.',
+          recommendation: 'Keep the description as plain text in a single paragraph.',
+        },
+        {
+          id: 'description-capitalization',
+          group: 'Description formatting',
+          label: 'Description capitalization issue',
+          severity: 'Low',
+          condition: 'The first word of the description is not capitalized when it should be.',
+          recommendation: 'Capitalize the first word of the description and any proper nouns.',
+        },
+        {
+          id: 'description-list-separators',
+          group: 'Description formatting',
+          label: 'Description list separators issue',
+          severity: 'Low',
+          condition: 'A list-style description does not use commas to separate listed items or phrases.',
+          recommendation: 'Use commas to separate listed items or phrases.',
+        },
+        {
+          id: 'enhancement-label-not-needed',
+          group: 'Enhancement label',
+          label: 'Enhancement label is not needed',
+          severity: 'Medium',
+          condition: 'A doormat uses an enhancement/status label such as New or Closed when there is no recent change or temporary status to justify it.',
+          recommendation: 'Remove the label unless it identifies a recent change or valid temporary status.',
+          reporting:
+            'Do not report this issue merely because the same lifecycle/status information appears in the destination title, H1, or destination context. A label may be useful when it exposes destination status before the user follows the link.',
+        },
+        {
+          id: 'enhancement-label-wrong-type',
+          group: 'Enhancement label',
+          label: 'Enhancement label type is wrong',
+          severity: 'Medium',
+          condition: 'A doormat uses the wrong enhancement label type for the status, such as an info label where a danger label is needed.',
+          recommendation: 'Use the correct label type for the actual status, such as New for recent additions or Closed for ended programs.',
+        },
+      ],
+      contractInstruction: 'This compact runtime contract is authoritative. Report only allowed_issue_categories. Complete the required per-doormat classification fields before reporting issues.',
+      contractHeading: '## Compact model-owned issue contract',
+      outputSchemaHeading: '## Required output schema',
+      issueOwnershipHeading: '## Runtime issue ownership',
+      issueOwnershipInstruction:
+        'These issues are calculated locally. Do not return them in section_issues or doormat issues: {{issueIds}}. Continue returning all required classifications and assessments used to derive them.',
+      reportLanguageHeading: '## Report language',
+      reportLanguageInstruction:
+        'Return model-authored issue descriptions, evidence, recommendations, classification reasons, and assessment explanations in English. The Canadian French report is created and stored separately.',
+      jsonOnlyInstructions: [
+        '## Required JSON response',
+        'Return one valid JSON object and nothing else.',
+        'The first non-whitespace character must be { and the last non-whitespace character must be }.',
+        'Do not return Markdown, code fences, comments, explanations, or a schema description.',
+        'Use double-quoted JSON strings and no trailing commas.',
+        'Root keys required: section_issues and doormats.',
+        'Return section_issues: [] when there are no section-level issues.',
+        'Return exactly one doormats[] object for each input doormat index, even when that doormat has no issues.',
+        'Return issues: [] on a doormat when no model-owned issues apply to that doormat.',
+      ],
+    },
   },
-};
+} satisfies Record<ProblemsPromptKey, PromptConfig>;

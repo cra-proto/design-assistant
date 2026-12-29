@@ -1,4 +1,4 @@
-import { AlertRewriteExample } from './prompt.model';
+import { AlertRewriteExample } from './_prompt.model';
 
 export const AlertRewriteExamples: AlertRewriteExample[] = [
   {

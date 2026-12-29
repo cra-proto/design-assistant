@@ -1,3 +1,5 @@
+import JSZip from 'jszip';
+
 import { getUrlLang, normalizeUrl } from '../../../../utilities/html/link.util';
 
 /********************************
@@ -39,6 +41,9 @@ const REQUIRED_COLUMNS: Record<ReportType, string[]> = {
 
 /** Internal test and training sections that should NOT be crawled */
 export const EXCLUDED_SECTIONS = ['/dev-tax-training-do-not-publish', '/dev-impot-formation-do-not-publish', '/web-services-test', '/test-services-web'];
+
+/** CRA path prefixes */
+export const CRA_PATHS = ['/en/revenue-agency', '/fr/agence-revenu', '/en/services/taxes', '/fr/services/impots'];
 
 /********************************
  ***** READ THE CSV         *****
@@ -91,18 +96,65 @@ export function parseCsv(text: string): Record<string, string>[] {
   return body.map((values) => Object.fromEntries(keys.map((key, i) => [key, values[i] ?? ''])));
 }
 
-/** Determines which report was uploaded from its header row, or null if it matches none */
-export function detectReportType(rows: Record<string, string>[]): ReportType | null {
-  const headers = new Set(Object.keys(rows[0] ?? {}));
-  return (Object.keys(REQUIRED_COLUMNS) as ReportType[]).find((type) => REQUIRED_COLUMNS[type].every((h) => headers.has(h))) ?? null;
+/********************************
+ ***** READ THE XLSX        *****
+ ********************************/
+
+/** Convert excel column letters (ex. "AB" in "AB12") to a zero-based index */
+const columnIndex = (ref: string): number => [...ref.replace(/\d+$/, '')].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+
+/** Gets cell text from the first worksheet of an .xlsx file, one array per row (empty rows and cells are kept) */
+export async function readExcelRows(data: ArrayBuffer): Promise<string[][]> {
+  const zip = await JSZip.loadAsync(data);
+  const parser = new DOMParser();
+  const readXml = async (path: string) => {
+    const file = zip.file(path);
+    return file ? parser.parseFromString(await file.async('text'), 'application/xml') : null;
+  };
+  const textOf = (el: Element) => [...el.getElementsByTagName('t')].map((t) => t.textContent ?? '').join('');
+
+  // Shared index list
+  const shared = [...((await readXml('xl/sharedStrings.xml'))?.getElementsByTagName('si') ?? [])].map(textOf);
+
+  // First sheet in workbook order
+  const workbook = await readXml('xl/workbook.xml');
+  const rels = await readXml('xl/_rels/workbook.xml.rels');
+  const firstId = workbook?.getElementsByTagName('sheet')[0]?.getAttribute('r:id');
+  const target = [...(rels?.getElementsByTagName('Relationship') ?? [])].find((r) => r.getAttribute('Id') === firstId)?.getAttribute('Target');
+  const sheet = await readXml(target ? `xl/${target.replace(/^\/?xl\//, '')}` : 'xl/worksheets/sheet1.xml');
+  if (!sheet) throw new Error('No worksheet found');
+
+  // Rows
+  const rows: string[][] = [];
+  for (const row of sheet.getElementsByTagName('row')) {
+    const values: string[] = [];
+    for (const cell of row.getElementsByTagName('c')) {
+      const type = cell.getAttribute('t');
+      const v = cell.getElementsByTagName('v')[0]?.textContent ?? '';
+      values[columnIndex(cell.getAttribute('r') ?? '')] = type === 's' ? (shared[Number(v)] ?? '') : type === 'inlineStr' ? textOf(cell) : v;
+    }
+    rows[Number(row.getAttribute('r')) - 1] = Array.from(values, (v) => v ?? '');
+  }
+  return Array.from(rows, (r) => r ?? []);
+}
+
+/** Converts raw rows to one object per row, using the given row as headers */
+export function toRecords(rows: string[][], headerIndex: number): Record<string, string>[] {
+  const keys = (rows[headerIndex] ?? []).map((h) => h.trim());
+  return rows
+    .slice(headerIndex + 1)
+    .filter((values) => values.some((v) => v !== ''))
+    .map((values) => Object.fromEntries(keys.map((key, i) => [key, values[i] ?? ''])));
 }
 
 /********************************
  ***** CELL VALUE HELPERS   *****
  ********************************/
 
+/** Checks if cell value is true */
 const isTrue = (value?: string) => value?.trim().toLowerCase() === 'true';
 
+/** Converts cell value to time */
 const toTime = (value?: string): number | undefined => {
   const time = value ? Date.parse(value) : NaN;
   return Number.isNaN(time) ? undefined : time;
@@ -116,9 +168,26 @@ const toLastmod = (value?: string): string | undefined => {
   return match ? `${match[1]} ${match[2]}` : trimmed;
 };
 
+/** Checks if a URL belongs to a CRA section of Canada.ca */
+const isCraUrl = (url: string): boolean => {
+  let path: string;
+  try {
+    path = new URL(url, 'https://www.canada.ca').pathname.replace(/\/content\/canadasite/g, '').toLowerCase();
+  } catch {
+    return false;
+  }
+  return CRA_PATHS.some((prefix) => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}.html`));
+};
+
 /********************************
  ***** CONTENT EXTRACTION   *****
  ********************************/
+
+/** Determines which report was uploaded from its header row, or null if it matches none */
+export function detectReportType(rows: Record<string, string>[]): ReportType | null {
+  const headers = new Set(Object.keys(rows[0] ?? {}));
+  return (Object.keys(REQUIRED_COLUMNS) as ReportType[]).find((type) => REQUIRED_COLUMNS[type].every((h) => headers.has(h))) ?? null;
+}
 
 /** Noindex generic and freestyle pages from the gcPageReport, de-duplicated by URL */
 export function extractNoindexPages(rows: Record<string, string>[]): NoindexPage[] {
@@ -148,7 +217,8 @@ export function extractNoindexPages(rows: Record<string, string>[]): NoindexPage
 export function extractVisits(rows: Record<string, string>[]): VisitEntry[] {
   const entries: VisitEntry[] = [];
   for (const row of rows) {
-    const url = row['URL']?.trim();
+    const rawUrl = row['URL']?.trim();
+    const url = rawUrl ? normalizeUrl(rawUrl) : '';
     const statuses = (row['Page status'] ?? '').split(',').map((s) => s.trim().toLowerCase());
     if (!url || !statuses.includes('live')) continue;
     const visits = parseInt((row['Visits'] ?? '').replace(/,/g, ''), 10);
@@ -162,11 +232,12 @@ export function extractVanities(rows: Record<string, string>[]): VanityEntry[] {
   const map = new Map<string, string[]>();
   for (const row of rows) {
     const vanity = row['Vanity URL']?.trim();
-    const destination = row['Destination link (Final)']?.trim().split('?')[0];
-    if (!vanity || !destination) continue;
+    const rawDestination = row['Destination link (Final)']?.trim();
+    const destination = rawDestination ? normalizeUrl(rawDestination) : '';
+    if (!vanity || !destination || !isCraUrl(destination)) continue;
     map.set(destination, [...(map.get(destination) ?? []), vanity]);
   }
-  return [...map].map(([destination, vanity]) => ({ destination, vanity: vanity.sort() }));
+  return [...map].map(([destination, vanity]) => ({ destination, vanity: [...new Set(vanity)].sort() }));
 }
 
 /********************************

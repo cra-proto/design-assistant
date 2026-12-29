@@ -11,6 +11,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "lint": "ng lint",
+    "audit": "npm audit --omit=dev",
     "predeploy": "ng build --configuration sandbox --base-href /design-assistant/",
     "deploy": "npx angular-cli-ghpages --dir=dist/design-assistant/browser --no-silent --branch=gh-pages",
     "check": "node scripts/check-missing-translations.js en && node scripts/check-missing-translations.js fr",
@@ -44,12 +45,12 @@
   "private": true,
   "dependencies": {
     "@ali-tas/htmldiff-js": "^2.0.1",
-    "@angular/common": "^21.2.25",
-    "@angular/compiler": "^21.2.25",
-    "@angular/core": "^21.2.25",
-    "@angular/forms": "^21.2.25",
-    "@angular/platform-browser": "^21.2.25",
-    "@angular/router": "^21.2.25",
+    "@angular/common": "^21.2.28",
+    "@angular/compiler": "^21.2.28",
+    "@angular/core": "^21.2.28",
+    "@angular/forms": "^21.2.28",
+    "@angular/platform-browser": "^21.2.28",
+    "@angular/router": "^21.2.28",
     "@aws-sdk/client-secrets-manager": "^3.932.0",
     "@fortawesome/angular-fontawesome": "^4.0.0",
     "@fortawesome/free-regular-svg-icons": "^6.7.2",
@@ -75,8 +76,8 @@
   "devDependencies": {
     "@angular/build": "^21.2.20",
     "@angular/cli": "^21.2.20",
-    "@angular/compiler-cli": "^21.2.25",
-    "@angular/localize": "^21.2.25",
+    "@angular/compiler-cli": "^21.2.28",
+    "@angular/localize": "^21.2.28",
     "@colsen1991/ngx-translate-extract-marker": "^3.0.1",
     "@ianvs/prettier-plugin-sort-imports": "^4.7.1",
     "@types/jasmine": "~5.1.0",
@@ -96,6 +97,6 @@
     "prettier-plugin-organize-attributes": "^1.0.0",
     "ts-morph": "^28.0.0",
     "typescript": "~5.9.0",
-    "typescript-eslint": "8.40.0"
+    "typescript-eslint": "^8.77.0"
   }
 }

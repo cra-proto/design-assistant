@@ -14,7 +14,7 @@ function hasHeadingUtilityClass(element: Element): boolean {
 
 export function isStructurallyStandaloneLink(anchor: Element): boolean {
   const block = anchor.closest('p, li');
-  if (!block || block.querySelectorAll('a').length !== 1) return false;
+  if (block?.querySelectorAll('a').length !== 1) return false;
 
   const blockWithoutLink = block.cloneNode(true) as HTMLElement;
   blockWithoutLink.querySelector('a')?.remove();

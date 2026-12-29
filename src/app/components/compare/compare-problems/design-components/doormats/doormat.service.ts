@@ -3,6 +3,8 @@ import { Injectable } from '@angular/core';
 import { MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_ATTRIBUTE, MISSING_DOORMAT_DESCRIPTION_PLACEHOLDER_VALUE } from '../../../../../common/doormat-placeholder.config';
 import { DOORMAT_LIMITS, DOORMAT_SELECTORS, DoormatAnalysis, DoormatDeterministicIssueId, DoormatFinding, DoormatPageLanguage, DoormatSummary, DoormatTemplate } from './doormat.config';
 
+import { WELL_KNOWN_PUBLIC_ACRONYMS } from '../../../../../common/prompts/skills.prompts';
+
 interface DoormatCandidate {
   link: HTMLAnchorElement;
   wrapper: HTMLElement | null;
@@ -170,6 +172,10 @@ export class DoormatService {
       if (this.endsWithPunctuation(summary.linkText)) addDoormatFinding(summary, 'link-name-trailing-punctuation', 'Low');
       const openingPronoun = this.getOpeningPronoun(summary.description);
       if (openingPronoun) addDoormatFinding(summary, 'description-uses-first-or-second-person', 'Low', { pronoun: openingPronoun });
+      if (doc) {
+        const unintroducedAcronyms = this.getUnintroducedAcronyms(summary, doc, pageLanguage);
+        if (unintroducedAcronyms.length) addDoormatFinding(summary, 'unintroduced-acronym', 'Medium', { acronyms: unintroducedAcronyms.join(', ') });
+      }
     }
 
     const sections = new Map<number, DoormatSummary[]>();
@@ -435,6 +441,44 @@ export class DoormatService {
 
   private severityRank(severity: DoormatFinding['severity']): number {
     return severity === 'High' ? 3 : severity === 'Medium' ? 2 : severity === 'Low' ? 1 : 0;
+  }
+
+  private getUnintroducedAcronyms(summary: DoormatSummary, doc: Document, language: DoormatPageLanguage): string[] {
+    const candidate = this.getCandidates(doc).find((item) => item.link.getAttribute('href') === summary.href);
+    if (!candidate) return [];
+    const root = doc.querySelector('main') ?? doc.body;
+    const allowed = new Set<string>(WELL_KNOWN_PUBLIC_ACRONYMS[language]);
+    if (root?.contains(candidate.link)) {
+      const range = doc.createRange();
+      range.setStart(root, 0);
+      range.setEndBefore(candidate.link);
+      this.extractIntroducedAcronyms(range.cloneContents().textContent ?? '').forEach((acronym) => allowed.add(acronym));
+    }
+
+    const violations = new Set<string>();
+    this.findUnintroducedAcronymsInText(summary.linkText, allowed).forEach((acronym) => violations.add(acronym));
+    this.findUnintroducedAcronymsInText(summary.description, allowed).forEach((acronym) => violations.add(acronym));
+    return [...violations];
+  }
+
+  private findUnintroducedAcronymsInText(value: string, allowed: Set<string>): string[] {
+    const violations = new Set<string>();
+    for (const match of value.matchAll(/\b[A-ZÀ-ÖØ-Þ]{2,}(?:[&/][A-ZÀ-ÖØ-Þ]{2,})*\b/gu)) {
+      const acronym = match[0];
+      const index = match.index ?? 0;
+      const isParenthetical = value[index - 1] === '(' && value[index + acronym.length] === ')';
+      const precedingText = value.slice(Math.max(0, index - 120), index - 1);
+      const isIntroduction = isParenthetical && /\p{L}*[\p{Ll}][\p{L}'’.-]*(?:\s+[\p{L}'’.-]+)*\s*$/u.test(precedingText);
+      if (isIntroduction) allowed.add(acronym);
+      else if (!allowed.has(acronym)) violations.add(acronym);
+    }
+    return [...violations];
+  }
+
+  private extractIntroducedAcronyms(value: string): string[] {
+    const allowed = new Set<string>();
+    this.findUnintroducedAcronymsInText(value, allowed);
+    return [...allowed];
   }
 
   private getCandidates(doc: Document): DoormatCandidate[] {

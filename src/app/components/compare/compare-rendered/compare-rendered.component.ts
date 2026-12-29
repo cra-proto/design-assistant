@@ -182,7 +182,7 @@ export class CompareRenderedComponent implements AfterViewInit, OnDestroy {
     } else if (this.webSelectedView() === WebViewType.Diff) {
       this.hasChanges.emit(false);
     }
-    console.log(this.elements().length);
+    console.log(`Rendered changes for review: ${this.elements().length}`);
   }
 
   /* START OF TOOLBAR FUNCTIONS */

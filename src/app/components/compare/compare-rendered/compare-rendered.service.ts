@@ -489,7 +489,7 @@ export class CompareRenderedService {
       const insImg = counterpart.querySelector('img');
 
       //If images are the same, diff was a false positve and should be undone
-      if (delImg && insImg && delImg.getAttribute('src') === insImg.getAttribute('src') && delImg.getAttribute('alt') === insImg.getAttribute('alt')) {
+      if (insImg && delImg?.getAttribute('src') === insImg?.getAttribute('src') && delImg?.getAttribute('alt') === insImg?.getAttribute('alt')) {
         del.replaceWith(insImg.cloneNode(true));
         counterpart.remove();
       }
@@ -692,7 +692,7 @@ export class CompareRenderedService {
         diffDoc.querySelectorAll(selector).forEach((el) => {
           const next = el.nextSibling;
           // Check if next sibling is the same type of diff element
-          if (next && next.nodeType === Node.ELEMENT_NODE && (next as Element).matches(selector)) {
+          if (next?.nodeType === Node.ELEMENT_NODE && (next as Element).matches(selector)) {
             // Merge: append next's content to current, then remove next
             while (next.firstChild) {
               el.appendChild(next.firstChild);

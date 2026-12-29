@@ -54,6 +54,7 @@ export type DoormatDeterministicIssueId =
   | 'link-name-too-long'
   | 'description-too-long'
   | 'description-uses-first-or-second-person'
+  | 'unintroduced-acronym'
   | 'duplicate-link-in-most-requested'
   | 'repeated-description-opening'
   | 'broken-link'
@@ -111,6 +112,7 @@ export function markDoormatDynamicTranslations(): void {
   marker('problems.doormats.issue.linkNameTooLong');
   marker('problems.doormats.issue.descriptionTooLong');
   marker('problems.doormats.issue.descriptionPerson');
+  marker('problems.doormats.issue.unintroducedAcronym');
   marker('problems.doormats.issue.duplicateMostRequested');
   marker('problems.doormats.issue.repeatedDescriptionOpening');
   marker('problems.doormats.issue.brokenLink');
@@ -134,6 +136,7 @@ export function markDoormatDynamicTranslations(): void {
   marker('problems.doormats.evidence.linkNameTooLong');
   marker('problems.doormats.evidence.descriptionTooLong');
   marker('problems.doormats.evidence.descriptionPerson');
+  marker('problems.doormats.evidence.unintroducedAcronym');
   marker('problems.doormats.evidence.duplicateMostRequested');
   marker('problems.doormats.evidence.repeatedDescriptionOpening');
   marker('problems.doormats.evidence.brokenLink');
@@ -157,6 +160,7 @@ export function markDoormatDynamicTranslations(): void {
   marker('problems.doormats.recommendation.linkNameTooLong');
   marker('problems.doormats.recommendation.descriptionTooLong');
   marker('problems.doormats.recommendation.descriptionPerson');
+  marker('problems.doormats.recommendation.unintroducedAcronym');
   marker('problems.doormats.recommendation.duplicateMostRequested');
   marker('problems.doormats.recommendation.repeatedDescriptionOpening');
   marker('problems.doormats.recommendation.brokenLink');
@@ -187,6 +191,7 @@ const DOORMAT_ISSUE_I18N_KEYS: Record<DoormatDeterministicIssueId, string> = {
   'link-name-too-long': 'problems.doormats.issue.linkNameTooLong',
   'description-too-long': 'problems.doormats.issue.descriptionTooLong',
   'description-uses-first-or-second-person': 'problems.doormats.issue.descriptionPerson',
+  'unintroduced-acronym': 'problems.doormats.issue.unintroducedAcronym',
   'duplicate-link-in-most-requested': 'problems.doormats.issue.duplicateMostRequested',
   'repeated-description-opening': 'problems.doormats.issue.repeatedDescriptionOpening',
   'broken-link': 'problems.doormats.issue.brokenLink',
@@ -212,6 +217,7 @@ const DOORMAT_EVIDENCE_I18N_KEYS: Record<DoormatDeterministicIssueId, string> = 
   'link-name-too-long': 'problems.doormats.evidence.linkNameTooLong',
   'description-too-long': 'problems.doormats.evidence.descriptionTooLong',
   'description-uses-first-or-second-person': 'problems.doormats.evidence.descriptionPerson',
+  'unintroduced-acronym': 'problems.doormats.evidence.unintroducedAcronym',
   'duplicate-link-in-most-requested': 'problems.doormats.evidence.duplicateMostRequested',
   'repeated-description-opening': 'problems.doormats.evidence.repeatedDescriptionOpening',
   'broken-link': 'problems.doormats.evidence.brokenLink',
@@ -237,6 +243,7 @@ const DOORMAT_RECOMMENDATION_I18N_KEYS: Record<DoormatDeterministicIssueId, stri
   'link-name-too-long': 'problems.doormats.recommendation.linkNameTooLong',
   'description-too-long': 'problems.doormats.recommendation.descriptionTooLong',
   'description-uses-first-or-second-person': 'problems.doormats.recommendation.descriptionPerson',
+  'unintroduced-acronym': 'problems.doormats.recommendation.unintroducedAcronym',
   'duplicate-link-in-most-requested': 'problems.doormats.recommendation.duplicateMostRequested',
   'repeated-description-opening': 'problems.doormats.recommendation.repeatedDescriptionOpening',
   'broken-link': 'problems.doormats.recommendation.brokenLink',

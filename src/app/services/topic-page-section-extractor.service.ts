@@ -131,14 +131,14 @@ export class TopicPageSectionExtractorService {
   }
 
   private findFocusOnContainer(doc: Document): Element | null {
-    const heading = Array.from(doc.querySelectorAll('h2')).find((item) => /^(focus on|en vedette)$/i.test(this.cleanText(item.textContent)));
+    const heading = Array.from(doc.querySelectorAll('h2')).find((item) => /^(focus on|en relief)$/i.test(this.cleanText(item.textContent)));
     return heading?.closest('.well') ?? heading?.parentElement ?? null;
   }
 
   private findFeaturesContainer(doc: Document): Element | null {
     const byClass = doc.querySelector('section.gc-features');
     if (byClass) return byClass;
-    const heading = Array.from(doc.querySelectorAll('h2')).find((item) => /^(features|caractéristiques)$/i.test(this.cleanText(item.textContent)));
+    const heading = Array.from(doc.querySelectorAll('h2')).find((item) => /^(featured|features|en vedette|caractéristiques)$/i.test(this.cleanText(item.textContent)));
     return heading?.closest('section') ?? null;
   }
 

@@ -14,7 +14,21 @@ import { ExportGitHubService } from '../../../../services/github/export-github.s
 import { ProjectCacheService } from '../../../../services/project-cache.service';
 import { StyleCardService } from '../../../../services/style-card.service';
 
-import { detectReportType, extractNoindexPages, extractVanities, extractVisits, NoindexPage, parseCsv, ReportType, sortBy, toJsonLines, VanityEntry, VisitEntry } from './upload-report.util';
+import {
+  detectReportType,
+  extractNoindexPages,
+  extractVanities,
+  extractVisits,
+  NoindexPage,
+  parseCsv,
+  readExcelRows,
+  ReportType,
+  sortBy,
+  toJsonLines,
+  toRecords,
+  VanityEntry,
+  VisitEntry,
+} from './upload-report.util';
 
 /**
  * Parses reports and allows user to open PR to update AIDA
@@ -43,35 +57,44 @@ export class UploadReportComponent {
   private readonly exportGitHubService = inject(ExportGitHubService);
 
   /** Report configuration for the accepted ReportTypes */
-  REPORTS: Record<ReportType, { path: string; filename: string; branchPrefix: string; title: string; labelKey: string; key: string }> = {
+  REPORTS: Record<ReportType, { path: string; filename: string; accept: string; branchPrefix: string; title: string; labelKey: string; descKey: string; key: string }> = {
     noindex: {
       path: 'backend/functions/links/noindex-pages.json',
       filename: 'noindex-pages.json',
+      accept: '.csv',
       branchPrefix: 'noindex/update',
       title: 'Update noindex page list',
-      labelKey: marker('dev.uploadReport.files.noindex'),
+      labelKey: marker('dev.uploadReport.noindex.filename'),
+      descKey: marker('dev.uploadReport.noindex.description'),
       key: 'url',
     },
     visits: {
       path: 'public/visits-urls.json',
       filename: 'visits-urls.json',
+      accept: '.csv',
       branchPrefix: 'visits/update',
       title: 'Update visits data',
-      labelKey: marker('dev.uploadReport.files.visits'),
+      labelKey: marker('dev.uploadReport.visits.filename'),
+      descKey: marker('dev.uploadReport.visits.description'),
       key: 'url',
     },
     vanities: {
       path: 'public/vanity-urls.json',
       filename: 'vanity-urls.json',
+      accept: '.xlsx',
       branchPrefix: 'vanities/update',
       title: 'Update vanity URLs',
-      labelKey: marker('dev.uploadReport.files.vanities'),
+      labelKey: marker('dev.uploadReport.vanities.filename'),
+      descKey: marker('dev.uploadReport.vanities.description'),
       key: 'destination',
     },
   };
 
   /** Files this upload area accepts */
-  protected readonly uploadTypes = Object.values(this.REPORTS).map(({ labelKey, path }) => ({ labelKey, accept: '.csv', path }));
+  protected readonly uploadTypes = Object.values(this.REPORTS);
+
+  /** File types for the upload box, for example,  ".csv,.xlsx" */
+  protected readonly acceptedTypes = [...new Set(this.uploadTypes.map((r) => r.accept))].join(',');
 
   /** STATE SIGNALS */
   protected readonly uploadedFileName = signal('');
@@ -181,7 +204,13 @@ export class UploadReportComponent {
     this.loading.set(true);
 
     try {
-      const rows = parseCsv(await file.text());
+      let rows: Record<string, string>[];
+      if (/\.xlsx$/i.test(file.name)) {
+        const raw = await readExcelRows(await file.arrayBuffer());
+        rows = [0, 1, 2].map((i) => toRecords(raw, i)).find((r) => detectReportType(r)) ?? toRecords(raw, 0); //uses first 3 rows in case headers are not top row
+      } else {
+        rows = parseCsv(await file.text());
+      }
       const type = detectReportType(rows);
       if (!type) {
         this.error.set(this.translate.instant('dev.uploadReport.error.unrecognized'));
@@ -192,7 +221,7 @@ export class UploadReportComponent {
       else this.vanities.set(extractVanities(rows));
 
       if (!this.noindex().length && !this.visits().length && !this.vanities().length) {
-        this.error.set(this.translate.instant('dev.uploadReport.error.csv'));
+        this.error.set(this.translate.instant('dev.uploadReport.error.file'));
         return;
       }
       this.reportType.set(type);

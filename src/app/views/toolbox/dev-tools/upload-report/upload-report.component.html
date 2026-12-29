@@ -4,12 +4,12 @@
   <div [class]="styleCardService.cardStyles(undefined, undefined, true, undefined, undefined, 'px-3 pb-3')">
     <!-- File input -->
     <p-fileupload
+      [accept]="acceptedTypes"
       [auto]="true"
       [customUpload]="true"
       [maxFileSize]="104857600"
       (uploadHandler)="getCSVContent($event)"
       #fileUploadRef
-      accept=".csv"
       mode="advanced"
       name="csv[]"
       styleClass="border-none"
@@ -34,7 +34,7 @@
           tabindex="0"
         >
           <i class="pi pi-upload border-2 border-circle surface-border p-4 text-5xl text-color-secondary"></i>
-          <p class="m-0 mt-3 text-xl">{{ 'dev.uploadReport.csv.instruction' | translate }}</p>
+          <p class="m-0 mt-3 text-xl">{{ 'dev.uploadReport.instruction' | translate }}</p>
         </div>
       </ng-template>
     </p-fileupload>
@@ -46,12 +46,12 @@
       <!-- Results summary -->
       @if (reportType() === 'noindex') {
         <p class="text-xl">
-          {{ 'dev.uploadReport.summary.noindex' | translate: { live: noindexCounts().live, unknown: noindexCounts().unknown, unpublished: noindexCounts().unpublished, total: pagesToCrawl().length } }}
+          {{ 'dev.uploadReport.noindex.summary' | translate: { live: noindexCounts().live, unknown: noindexCounts().unknown, unpublished: noindexCounts().unpublished, total: pagesToCrawl().length } }}
         </p>
       } @else if (reportType() === 'visits') {
-        <p class="text-xl">{{ 'dev.uploadReport.summary.visits' | translate: { total: visits().length } }}</p>
+        <p class="text-xl">{{ 'dev.uploadReport.visits.summary' | translate: { total: visits().length } }}</p>
       } @else if (reportType() === 'vanities') {
-        <p class="text-xl">{{ 'dev.uploadReport.summary.vanities' | translate: { destinations: vanities().length, total: vanityCount() } }}</p>
+        <p class="text-xl">{{ 'dev.uploadReport.vanities.summary' | translate: { destinations: vanities().length, total: vanityCount() } }}</p>
       } @else if (loading()) {
         <i class="pi pi-spinner pi-spin text-2xl text-primary align-self-center"></i>
       }
@@ -84,7 +84,10 @@
         </ng-template>
         <ng-template #body let-row>
           <tr>
-            <td>{{ row.labelKey | translate }}</td>
+            <td>
+              {{ row.labelKey | translate }}<br />
+              <span class="text-color-secondary text-xs">{{ row.descKey | translate }}</span>
+            </td>
             <td>
               <code>{{ row.accept }}</code>
             </td>

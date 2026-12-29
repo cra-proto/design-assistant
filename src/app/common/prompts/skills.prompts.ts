@@ -1,4 +1,10 @@
-import { SkillPromptKey, SkillPromptSet } from './prompt.model';
+import { SkillPromptKey } from './_prompt.enum';
+import { SkillPromptSet } from './_prompt.model';
+
+export const WELL_KNOWN_PUBLIC_ACRONYMS = {
+  en: ['CRA', 'GST/HST', 'RCMP', 'RRSP', 'SIN', 'CPP', 'EI', 'TFSA'],
+  fr: ['ARC', 'TPS/TVH', 'GRC', 'REER', 'NAS', 'RPC', 'AE', 'CELI'],
+} as const;
 
 export const SkillPrompts: SkillPromptSet = {
   [SkillPromptKey.CanadaCaStyle]: {
@@ -33,6 +39,11 @@ export const SkillPrompts: SkillPromptSet = {
           id: 'C6_no_unverified_qa_claims',
           severity: 'must',
           text: 'Do not claim that content passed a full quality assurance review unless the request explicitly states that a full review was performed.',
+        },
+        {
+          id: 'C7_use_and_preserve_acronyms',
+          severity: 'must',
+          text: `The following nationally well-known acronyms may be used without expansion: English: ${WELL_KNOWN_PUBLIC_ACRONYMS.en.join(', ')}; French: ${WELL_KNOWN_PUBLIC_ACRONYMS.fr.join(', ')}. Other acronyms may be used after the full term and acronym have been introduced earlier on the page. Adding an acronym in parentheses after a full name is optional. Preserve an existing full name followed by its acronym in parentheses when it helps users scan the page. Before removing a parenthetical acronym while shortening a doormat link, check whether later page content uses that acronym without expansion. If it does, preserve the earlier introduction and shorten other wording instead. Remaining above the 45-character ideal is preferable to leaving a later acronym unexplained, but keep the link within the 75-character maximum. If no later use depends on the introduction, remove the parenthetical acronym only when a selected issue genuinely requires the shorter or clearer wording.`,
         },
       ],
     },

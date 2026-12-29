@@ -1,8 +1,18 @@
+import { SPACES } from './normalizer.util';
+
 import { UrlVersion } from '../../common/data.model';
 
 import { environment } from '../../../environments/environment';
 
 export const ORIGIN = 'https://www.canada.ca';
+
+export function removeSpaces(text: string): string {
+  return text
+    .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '')
+    .replace(SPACES, '')
+    .replace(/\s+/g, '')
+    .trim();
+}
 
 /** Returns a relative path for the provided URL
  *
@@ -47,7 +57,13 @@ export function normalizePath(path: string): string {
 
 /** Cleans up URL inputs so we only get Canada.ca URLs */
 export function normalizeUrl(input: string): string {
-  let url = input.trim().split(/[?#]/)[0];
+  let url = input.trim().split(/[?#]/)[0].toLowerCase();
+  url = removeSpaces(url);
+
+  // Fix malformed protocol and missing www.
+  url = url.replace(/^(https?)\/\//i, '$1://');
+  url = url.replace(/^(https?:\/\/)canada\.ca\//i, '$1www.canada.ca/');
+  url = url.replace(/^(http):/i, '$1s:');
 
   // Fix domain
   url = url.replaceAll('/content/canadasite', '');
@@ -58,7 +74,7 @@ export function normalizeUrl(input: string): string {
       url = ORIGIN + '/' + url;
     } else if (url.startsWith('www')) {
       url = 'https://' + url;
-    } else if (url.startsWith('canada.ca')) {
+    } else if (url.startsWith('canada')) {
       url = 'https://www.' + url;
     }
   } else if (url.startsWith('https://canada-preview.adobecqms.net/')) {
@@ -66,7 +82,8 @@ export function normalizeUrl(input: string): string {
   }
 
   // Fix extension
-  if (!url.endsWith('.html') && !url.endsWith('/')) {
+  url = url.replace(/\/+$/, '');
+  if (!url.endsWith('.html')) {
     if (url.endsWith('/en') || url.endsWith('/fr')) {
       url = url + '.html';
     }
@@ -94,6 +111,7 @@ export function normalizeUrl(input: string): string {
  * Include UI lang if generating a UPD URL
  */
 export function generateUrl(path: string, version: UrlVersion = 'live', owner?: string, repo?: string, uiLang?: string): string {
+  path = path.replace(/^\/+/, '');
   const repoDomain = owner === 'cra-proto' ? 'https://cra-test-arc.canada.ca' : owner === 'gc-proto' ? 'https://test.canada.ca' : `https://${owner}.github.io`;
   switch (version) {
     case 'live':
@@ -129,6 +147,11 @@ export function isValidUrl(value: string | undefined | null): value is string {
   } catch {
     return false;
   }
+}
+
+/** Checks if a page is unavailable (any non-2xx status or the 404.html redirect) */
+export function is404(status: number, finalUrl: string): boolean {
+  return status < 200 || status >= 300 || new URL(finalUrl).pathname.endsWith('/404.html');
 }
 
 /** Get url language (returns en, fr, or null) */

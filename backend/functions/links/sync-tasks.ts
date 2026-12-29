@@ -1,22 +1,10 @@
-import { ScanCommand, ScanCommandInput } from '@aws-sdk/lib-dynamodb';
 import { extractUrls, fetchAllRecords, getAirtableCredentials } from './airtable';
-import { batchWrite, db, langOf, normalizePath, PAGES, TASKS } from './shared';
+import { batchWrite, langOf, normalizePath, PAGES, scanAll, TASKS } from './shared';
 
 // Abort instead of mass-deleting if a wonky Airtable response would remove more than this ratio of items
 const MAX_REMOVE_RATIO = Number(process.env.MAX_REMOVE_RATIO ?? 0.1);
 
 type Item = Record<string, string | number | undefined>;
-
-async function scanAll(input: ScanCommandInput): Promise<Record<string, any>[]> {
-  const items: Record<string, any>[] = [];
-  let key: Record<string, any> | undefined;
-  do {
-    const res = await db.send(new ScanCommand({ ...input, ExclusiveStartKey: key }));
-    items.push(...(res.Items ?? []));
-    key = res.LastEvaluatedKey;
-  } while (key);
-  return items;
-}
 
 const itemKey = (i: Item) => `${i.pk}|${i.sk}`;
 

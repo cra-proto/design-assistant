@@ -4,11 +4,11 @@ import { inject, Injectable, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import { HtmlNormalizationService } from '../html-normalization.service';
-import { AiPromptService } from './prompt.service';
+import { AiPromptService, ChatMessage } from './prompt.service';
 
 import { AI_FREE_MODELS } from '../../common/ai-models.config';
 
-import { ChatMessage, OutputKey, PromptConfig } from '../../common/prompts/prompt.model';
+import { OutputKey, PromptConfig } from '../../common/prompts/_prompt.enum';
 
 import { environment } from '../../../environments/environment';
 

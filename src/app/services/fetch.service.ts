@@ -55,6 +55,16 @@ export interface BreadcrumbNode {
   styleClass?: string; // for the label (used to set color and/or bold)
 }
 
+/**
+ ** `doc: Document`
+ ** `finalUrl: string`
+ ** `status: number` */
+export interface PageContentAndStatus {
+  doc: Document;
+  finalUrl: string;
+  status: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class FetchService {
   //Block unknown hosts
@@ -162,7 +172,7 @@ export class FetchService {
     retries = 3,
     delay: number | 'random' | 'none' = 'none',
     suppressErrors = false,
-  ): Promise<{ doc: Document; finalUrl: string; status: number }> {
+  ): Promise<PageContentAndStatus> {
     url = this.validateHost(url, hostMode);
     const response = await this.fetchWithRetry(url, 'GET', retries, delay, suppressErrors);
     const html = await response.text();
@@ -171,7 +181,7 @@ export class FetchService {
     return { doc, finalUrl, status: response.status };
   }
 
-  public async fetchLegacyRedirectContentAndStatus(url: string, retries = 1, delay: number | 'random' | 'none' = 'none'): Promise<{ doc: Document; finalUrl: string; status: number }> {
+  public async fetchLegacyRedirectContentAndStatus(url: string, retries = 1, delay: number | 'random' | 'none' = 'none'): Promise<PageContentAndStatus> {
     const trimmedUrl = url.trim();
     let parsedUrl: URL;
     try {

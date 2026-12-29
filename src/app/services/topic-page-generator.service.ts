@@ -45,9 +45,9 @@ export class TopicPageGeneratorService {
     const doormats = this.doormatsHtml(section('doormats').slice(0, 9), language, this.fieldflowHtmlByUrl(source, plan.rootUrl));
     const focusOn = this.focusOnHtml(section('focusOn').slice(0, 6), language);
     const featureItems = section('features').slice(0, TOPIC_PAGE_SECTION_LIMITS.features);
-    const allowSocial = this.isHighLevelTopicPage(plan);
+    const allowSocial = plan.includeSocialMedia === true;
     const allowContributor = this.shouldIncludeContributor(plan);
-    const inlineSocial = featureItems.length === 2 && allowSocial && !allowContributor;
+    const inlineSocial = featureItems.length > 0 && featureItems.length <= 2 && allowSocial;
     const features = this.featuresHtml(featureItems, language, source, inlineSocial, plan.rootUrl);
     const footer = this.topicFooterHtml(language, allowContributor, allowSocial && !inlineSocial);
     const hasAlerts = !!alerts.trim();
@@ -133,7 +133,7 @@ export class TopicPageGeneratorService {
     return [
       '<div class="well well-sm brdr-0 brdr-rds-0 mrgn-tp-lg">',
       '  <div class="container">',
-      `    <h2 class="mrgn-tp-md h3">${language === 'fr' ? 'En vedette' : 'Focus on'}</h2>`,
+      `    <h2 class="mrgn-tp-md h3">${language === 'fr' ? 'En relief' : 'Focus on'}</h2>`,
       '    <ul class="mrgn-tp-md mrgn-bttm-md colcount-md-2 lead">',
       ...items.map((item) => `      ${this.listItem(item)}`),
       '    </ul>',
@@ -146,28 +146,47 @@ export class TopicPageGeneratorService {
     if (!items.length) return '';
     const imageByUrl = this.featureImageMap(source, baseUrl);
     if (items.length === 1) {
+      const socialColumn = inlineSocial ? this.socialFeatureColumn(language) : '<div class="col-lg-4 col-sm-6"></div>';
       return [
         '<div class="container">',
-        '  <div class="col-md-12">',
-        '    <section class="gc-features">',
-        `      <h2 class="wb-inv">${language === 'fr' ? 'En vedette' : 'Featured'}</h2>`,
+        '  <div class="row">',
+        '    <section class="gc-features col-lg-8">',
+        `      <h2 class="h3">${language === 'fr' ? 'En vedette' : 'Featured'}</h2>`,
         '      <div class="row">',
         this.indent(this.singleFeatureItem(items[0], imageByUrl), 8),
         '      </div>',
         '    </section>',
+        this.indent(socialColumn, 4),
+        '  </div>',
+        '</div>',
+      ].join('\n');
+    }
+
+    if (items.length === 2) {
+      const cards = items.map((item) => this.featureCardItem(item, imageByUrl, 'col-sm-6')).join('\n');
+      const socialColumn = inlineSocial ? this.socialFeatureColumn(language) : '<div class="col-lg-4 col-sm-6"></div>';
+      return [
+        '<div class="container mrgn-tp-xl">',
+        '  <div class="row">',
+        '    <section class="gc-features col-lg-8">',
+        `      <h2 class="h3">${language === 'fr' ? 'En vedette' : 'Featured'}</h2>`,
+        '      <div class="wb-eqht row">',
+        this.indent(cards, 8),
+        '      </div>',
+        '    </section>',
+        this.indent(socialColumn, 4),
         '  </div>',
         '</div>',
       ].join('\n');
     }
 
     const cards = items.map((item) => this.featureCardItem(item, imageByUrl)).join('\n');
-    const socialColumn = inlineSocial ? this.socialFeatureColumn(language) : items.length === 2 ? '<div class="col-lg-4 col-sm-6"></div>' : '';
     return [
       '<div class="container mrgn-tp-xl">',
       '  <section class="gc-features">',
-      `    <h2${items.length < 3 ? ' class="wb-inv"' : ''}>${language === 'fr' ? 'Caractéristiques' : 'Features'}</h2>`,
-      '    <div class="row wb-eqht wb-eqht-grd">',
-      this.indent([cards, socialColumn].filter(Boolean).join('\n'), 6),
+      `    <h2 class="h3">${language === 'fr' ? 'En vedette' : 'Featured'}</h2>`,
+      '    <div class="wb-eqht row">',
+      this.indent(cards, 6),
       '    </div>',
       '  </section>',
       '</div>',
@@ -210,9 +229,9 @@ export class TopicPageGeneratorService {
     return fieldflows;
   }
 
-  private featureCardItem(item: TopicPagePlanItem, imageByUrl: Map<string, TopicPageImage>): string {
+  private featureCardItem(item: TopicPagePlanItem, imageByUrl: Map<string, TopicPageImage>, columnClass = 'col-lg-4 col-sm-6'): string {
     return [
-      '<div class="col-lg-4 col-sm-6">',
+      `<div class="${columnClass}">`,
       '  <div class="well well-sm eqht-trgt">',
       `    ${this.featureImageHtml(item, imageByUrl, false)}`,
       `    <h3><a href="${this.escapeAttribute(item.url || '#')}" class="stretched-link">${this.escapeHtml(this.navigationLabel(item.label))}</a></h3>`,
@@ -272,7 +291,7 @@ export class TopicPageGeneratorService {
     const current = source.querySelector('section.gc-features');
     if (current) return current;
 
-    const heading = Array.from(source.querySelectorAll('h2')).find((item) => /^(features|caractéristiques)$/i.test(item.textContent?.trim() ?? ''));
+    const heading = Array.from(source.querySelectorAll('h2')).find((item) => /^(featured|features|en vedette|caractéristiques)$/i.test(item.textContent?.trim() ?? ''));
     return heading?.closest('section') ?? null;
   }
 
@@ -287,7 +306,22 @@ export class TopicPageGeneratorService {
   }
 
   private socialFeatureColumn(language: 'en' | 'fr'): string {
-    return ['<div class="col-lg-4 col-sm-6">', this.indent(this.socialMediaHtml(language), 2), '</div>'].join('\n');
+    return ['<div class="col-lg-4 col-sm-6">', this.indent(this.inlineSocialMediaHtml(language), 2), '</div>'].join('\n');
+  }
+
+  private inlineSocialMediaHtml(language: 'en' | 'fr'): string {
+    return [
+      '<section class="gc-followus">',
+      `  <h2>${language === 'fr' ? 'Dans les médias sociaux' : 'On social media'}</h2>`,
+      '  <ul>',
+      '    <li><a href="https://www.facebook.com/canrevagency/" rel="external" class="facebook"><span class="wb-inv">Facebook: </span>CanRevAgency</a></li>',
+      '    <li><a href="https://twitter.com/CanRevAgency" rel="external" class="x-social"><span class="wb-inv">X: </span>@CanRevAgency</a></li>',
+      '    <li><a href="https://www.youtube.com/user/CanRevAgency" rel="external" class="youtube"><span class="wb-inv">YouTube: </span>CanRevAgency</a></li>',
+      '    <li><a href="https://www.instagram.com/canrevagency" rel="external" class="instagram"><span class="wb-inv">Instagram: </span>canrevagency</a></li>',
+      '    <li><a href="https://www.linkedin.com/company/cra-arc" rel="external" class="linkedin"><span class="wb-inv">LinkedIn: </span>CRA-ARC</a></li>',
+      '  </ul>',
+      '</section>',
+    ].join('\n');
   }
 
   private topicFooterHtml(language: 'en' | 'fr', includeContributor: boolean, includeSocial: boolean): string {
@@ -338,10 +372,6 @@ export class TopicPageGeneratorService {
       '  </ul>',
       '</section>',
     ].join('\n');
-  }
-
-  private isHighLevelTopicPage(plan: TopicPagePlan): boolean {
-    return !!plan.breadcrumb.length && plan.breadcrumb.length + 1 <= 5;
   }
 
   private shouldIncludeContributor(plan: TopicPagePlan): boolean {

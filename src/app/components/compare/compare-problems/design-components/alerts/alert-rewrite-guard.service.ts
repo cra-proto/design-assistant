@@ -5,7 +5,7 @@ import { TranslateService } from '@ngx-translate/core';
 
 import { AlertRewriteIssueInput, AlertRewritePlan, AlertRewriteRepairCandidate, AlertRewriteResult, AlertRewriteService } from './alert-rewrite.service';
 
-import { AlertRewriteExample } from '../../../../../common/prompts/prompt.model';
+import { AlertRewriteExample } from '../../../../../common/prompts/_prompt.model';
 
 import { removeAlertRewritePlacementReviewNotices } from '../../../../../common/alert-rewrite-status.utils';
 import { getExpectedAlertHeadingTag } from './alert-heading-hierarchy.utils';
@@ -71,7 +71,7 @@ export class AlertRewriteGuardService {
     try {
       const doc = new DOMParser().parseFromString(alertHtml, 'text/html');
       const heading = doc.body.querySelector<HTMLElement>('h1, h2, h3, h4, h5, h6');
-      if (!heading || heading.tagName.toLowerCase() !== expectedTag.toLowerCase()) return false;
+      if (heading?.tagName.toLowerCase() !== expectedTag.toLowerCase()) return false;
 
       if (expectedTag.toLowerCase() === 'h2') return heading.className.trim() === 'h3';
 
@@ -875,7 +875,7 @@ export class AlertRewriteGuardService {
 
   private getOriginalStandaloneLinkLeadIn(sourceAnchor: Element): string | null {
     const inlineParagraph = sourceAnchor.closest('p');
-    if (inlineParagraph && inlineParagraph.querySelectorAll('a').length === 1) {
+    if (inlineParagraph?.querySelectorAll('a').length === 1) {
       const ownerDocument = inlineParagraph.ownerDocument;
       const beforeRange = ownerDocument.createRange();
       beforeRange.setStart(inlineParagraph, 0);
@@ -899,7 +899,7 @@ export class AlertRewriteGuardService {
 
   private restoreInlineStandaloneLeadIn(anchor: Element, originalLeadIn: string): void {
     const paragraph = anchor.closest('p');
-    if (!paragraph || paragraph.querySelectorAll('a').length !== 1) return;
+    if (paragraph?.querySelectorAll('a').length !== 1) return;
 
     const ownerDocument = paragraph.ownerDocument;
     const beforeRange = ownerDocument.createRange();

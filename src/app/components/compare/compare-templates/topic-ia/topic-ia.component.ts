@@ -66,6 +66,7 @@ export class TopicIaComponent {
   protected readonly loading = signal(false);
   protected readonly generating = signal(false);
   protected readonly includeHeroImage = signal(false);
+  protected readonly includeSocialMedia = signal(false);
   protected readonly progress = signal(0);
   protected readonly result = signal<TopicIaResult | null>(null);
   protected readonly detectedDisplayTree = computed<TreeNode<TopicIaNodeData>[]>(() => {
@@ -247,6 +248,11 @@ export class TopicIaComponent {
 
   protected updateIncludeHeroImage(value: boolean): void {
     this.includeHeroImage.set(value);
+    this.saveTopicPagePlan();
+  }
+
+  protected updateIncludeSocialMedia(value: boolean): void {
+    this.includeSocialMedia.set(value);
     this.saveTopicPagePlan();
   }
 
@@ -434,6 +440,7 @@ export class TopicIaComponent {
       crawledAt: result.crawledAt,
       sourceLanguage: /(^|\/)fr(\/|$)/i.test(path) ? 'fr' : 'en',
       includeHeroImage: this.includeHeroImage(),
+      includeSocialMedia: this.includeSocialMedia(),
       existingTopicPage: this.existingTopicPage(),
       visitsLoaded: result.visitsLoaded,
       breadcrumb: result.breadcrumb.map((item) => ({ ...item })),
@@ -457,11 +464,13 @@ export class TopicIaComponent {
       this.detectedLevels = new Map();
       this.existingTopicPage.set(false);
       this.includeHeroImage.set(false);
+      this.includeSocialMedia.set(false);
       return;
     }
 
     this.depth = plan.depth;
-    this.includeHeroImage.set(plan.includeHeroImage !== false);
+    this.includeHeroImage.set(plan.includeHeroImage === true);
+    this.includeSocialMedia.set(plan.includeSocialMedia === true);
     const detectedTree = plan.detectedIa.map((node) => this.restoreDetectedNode(node));
     this.indexDetectedLevels(detectedTree);
     this.currentSections = new Map();

@@ -11,3 +11,8 @@ export function normalizeText(text: string): string {
 export function linkText(a: Element): string {
   return normalizeText(a.textContent ?? '') || normalizeText(a.querySelector('img[alt]')?.getAttribute('alt') ?? '');
 }
+
+export function checkTextMatch(a: string | null, b: string | null): boolean | null {
+  if (!a || !b) return null;
+  return normalizeText(a).toLocaleLowerCase() === normalizeText(b).toLocaleLowerCase();
+}
