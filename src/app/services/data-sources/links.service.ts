@@ -7,6 +7,7 @@ import { environment } from '../../../environments/environment';
 
 export type LinkKind = 'main' | 'breadcrumb';
 export type TargetState = 'published' | 'unpublished' | 'notFound' | 'redirected' | 'unexpected' | 'notInSitemap';
+export type TextMatch = 'contains' | 'startsWith' | 'endsWith' | 'exact';
 
 /** One page of a list (backend caps a page to 2000 items to keep under 6MB transfer limit).
  *  `nextCursor` is present when more pages remain. Pass it back to get the next page.
@@ -21,6 +22,7 @@ export interface PageItem {
   path: string;
   lang: string;
   oppPath?: string;
+  h1?: string;
   lastmod?: string;
   lastCrawled?: string;
   status: Exclude<TargetState, 'notInSitemap'>;
@@ -52,6 +54,7 @@ export interface Referrer {
   texts: string[]; // array of link text used on the referring page
   links: LinkTarget[];
   position?: number;
+  fromState: TargetState;
 }
 
 export interface OutgoingLink {
@@ -80,6 +83,17 @@ export interface LinkPair {
 export interface BatchCounts {
   items: LinkCounts[];
   invalid: string[]; // inputs that weren't canada.ca paths or URLs
+}
+
+export interface LinkTextHit {
+  fromPath: string;
+  dest: string; // toPath plus #anchor
+  text: string;
+}
+
+export interface TextCount {
+  text: string; // lowercased, whitespace normalized
+  count: number;
 }
 
 const BATCH_SIZE = 100; // the API's per-request limit
@@ -151,6 +165,18 @@ export class LinksService {
     return result;
   }
 
+  /** Every <main> link text with its usage count, most used first. Slow: scans the whole links table. */
+  async getLinkTextCounts(): Promise<TextCount[]> {
+    const totals = new Map<string, number>();
+    let cursor: string | undefined;
+    do {
+      const page = await this.get<Paged<TextCount>>('linkTextCounts', undefined, { cursor });
+      for (const { text, count } of page.items) totals.set(text, (totals.get(text) ?? 0) + count);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return [...totals].map(([text, count]) => ({ text, count })).sort((a, b) => b.count - a.count || a.text.localeCompare(b.text));
+  }
+
   /** Returns opposite-language paths for many links (paths or full URLs). */
   async getPairs(links: string[]): Promise<Map<string, LinkPair>> {
     const unique = [...new Set(links)];
@@ -176,6 +202,16 @@ export class LinksService {
   /** Checked link targets (notFound, redirected, unexpected), most referrers first */
   getProblems(cursor?: string): Promise<Paged<PageItem>> {
     return this.get('problems', undefined, { cursor });
+  }
+
+  /** Published pages with no <main> referring links, by path */
+  getOrphans(cursor?: string): Promise<Paged<PageItem>> {
+    return this.get('orphans', undefined, { cursor });
+  }
+
+  /** One chunk of a link text search. Pass `nextCursor` back to continue the scan. */
+  searchLinkText(q: string, match: TextMatch, cursor?: string): Promise<Paged<LinkTextHit>> {
+    return this.get('linkText', undefined, { q, match, cursor });
   }
 
   /** The getAll functions send one request per 2000 items.
@@ -205,5 +241,22 @@ export class LinksService {
   /** All remaining problem pages, from `cursor` onward (or from the start) */
   getAllProblems(cursor?: string): Promise<PageItem[]> {
     return this.loadAll((next) => this.getProblems(next), cursor);
+  }
+
+  /** All remaining orphaned pages, from `cursor` onward (or from the start) */
+  getAllOrphans(cursor?: string): Promise<PageItem[]> {
+    return this.loadAll((next) => this.getOrphans(next), cursor);
+  }
+
+  /** Every match, up to `max`. `truncated` is true when there were more. Slow: scans the whole links table. */
+  async searchAllLinkText(q: string, match: TextMatch, max = 10000): Promise<{ items: LinkTextHit[]; truncated: boolean }> {
+    const items: LinkTextHit[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.searchLinkText(q, match, cursor);
+      items.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor && items.length < max);
+    return { items: items.slice(0, max), truncated: !!cursor || items.length > max };
   }
 }

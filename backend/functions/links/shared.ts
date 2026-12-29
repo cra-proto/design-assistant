@@ -7,7 +7,7 @@ export const db = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
 });
 
 /** Increase when crawl.ts starts storing new fields, so sync.ts recrawls every page once */
-export const CRAWL_VERSION = 3;
+export const CRAWL_VERSION = 4;
 
 export const PAGES = process.env.PAGES_TABLE!;
 export const LINKS = process.env.LINKS_TABLE!;
@@ -38,7 +38,6 @@ export const isExcluded = (path: string) => EXCLUDED_SECTIONS.some((section) => 
 /** CRA-only pages for tracking outgoing links that aren't in the sitemap or noindex list (most likely notFound or redirected) */
 export const CRA_PATHS = ['/en/revenue-agency', '/fr/agence-revenu', '/en/services/taxes', '/fr/services/impots'];
 export const isCraPath = (path: string) => CRA_PATHS.some((p) => path.toLowerCase() === p || path.toLowerCase().startsWith(`${p}/`));
-
 
 /**
  * Converts URL (absolute or relative) to a normalized path (no host, query, hash, .html or trailing slash)
