@@ -45,7 +45,7 @@ resource "aws_lambda_function" "github_auth_url" {
   role            = aws_iam_role.lambda_role.arn
   handler         = "index.getAuthUrl"
   source_code_hash = filebase64sha256("${path.module}/../functions/github-oauth/lambda.zip")
-  runtime         = "nodejs22.x"
+  runtime         = "nodejs26.x"
   timeout         = 30
 
   environment {
@@ -64,7 +64,7 @@ resource "aws_lambda_function" "github_callback" {
   role            = aws_iam_role.lambda_role.arn
   handler         = "index.handleCallback"
   source_code_hash = filebase64sha256("${path.module}/../functions/github-oauth/lambda.zip")
-  runtime         = "nodejs22.x"
+  runtime         = "nodejs26.x"
   timeout         = 30
 
   environment {
@@ -204,7 +204,7 @@ resource "aws_lambda_function" "projects" {
   role            = aws_iam_role.lambda_role.arn
   handler         = "index.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/projects/lambda.zip")
-  runtime         = "nodejs22.x"
+  runtime         = "nodejs26.x"
   timeout         = 30
   memory_size     = 512
 
@@ -310,7 +310,7 @@ resource "aws_lambda_function" "airtable" {
   role            = aws_iam_role.lambda_role.arn
   handler         = "index.getRecords"
   source_code_hash = filebase64sha256("${path.module}/../functions/airtable/lambda.zip")
-  runtime         = "nodejs22.x"
+  runtime         = "nodejs26.x"
   timeout         = 30
   memory_size     = 512  # Increased from default 128MB to handle large dataset
 
@@ -366,7 +366,7 @@ resource "aws_lambda_function" "openrouter" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "index.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/openrouter/lambda.zip")
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs26.x"
   timeout          = 300
 
   environment {
@@ -420,7 +420,7 @@ resource "aws_lambda_function" "usage" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "index.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/usage/lambda.zip")
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs26.x"
   timeout          = 30
 
   environment {
@@ -569,7 +569,7 @@ resource "aws_lambda_function" "links_sync" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "sync.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs26.x"
   timeout          = 900
   memory_size      = 512
 
@@ -592,7 +592,7 @@ resource "aws_lambda_function" "links_check" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "check.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs26.x"
   timeout          = 900
   memory_size      = 1024
 
@@ -615,7 +615,7 @@ resource "aws_lambda_function" "tasks_sync" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "sync-tasks.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs26.x"
   timeout          = 900
   memory_size      = 512
 
@@ -638,7 +638,7 @@ resource "aws_lambda_function" "links_crawl" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "crawl.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs26.x"
   timeout          = 60
   memory_size      = 512
 
@@ -788,7 +788,7 @@ resource "aws_lambda_function" "links_api" {
   role             = aws_iam_role.links_api_role.arn
   handler          = "lookups.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs26.x"
   timeout          = 30
   memory_size      = 512
 
