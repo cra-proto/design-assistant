@@ -17,7 +17,9 @@ interface PageRow {
 }
 
 async function readSitemap(url: string): Promise<CrawlJob[]> {
-  const res = await fetch(url);
+  const res = await fetch(url).catch((err) => {
+    throw new Error(`Sitemap ${url}: ${err.cause?.code ?? err.cause?.message ?? err.message}`);
+  });
   if (!res.ok) throw new Error(`Sitemap ${url}: ${res.status}`);
   const xml = new XMLParser({ isArray: (name) => name === 'url' }).parse(await res.text());
   return ((xml.urlset?.url ?? []) as { loc: string; lastmod?: string }[]).map((u) => ({
