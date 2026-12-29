@@ -569,7 +569,7 @@ resource "aws_lambda_function" "links_sync" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "sync.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs26.x"
+  runtime          = "nodejs24.x"
   timeout          = 900
   memory_size      = 512
 
@@ -592,7 +592,7 @@ resource "aws_lambda_function" "links_check" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "check.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs26.x"
+  runtime          = "nodejs24.x"
   timeout          = 900
   memory_size      = 1024
 
@@ -615,7 +615,7 @@ resource "aws_lambda_function" "tasks_sync" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "sync-tasks.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs26.x"
+  runtime          = "nodejs24.x"
   timeout          = 900
   memory_size      = 512
 
@@ -638,7 +638,7 @@ resource "aws_lambda_function" "links_crawl" {
   role             = aws_iam_role.lambda_role.arn
   handler          = "crawl.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs26.x"
+  runtime          = "nodejs24.x"
   timeout          = 60
   memory_size      = 512
 
@@ -788,7 +788,7 @@ resource "aws_lambda_function" "links_api" {
   role             = aws_iam_role.links_api_role.arn
   handler          = "lookups.handler"
   source_code_hash = filebase64sha256("${path.module}/../functions/links/lambda.zip")
-  runtime          = "nodejs26.x"
+  runtime          = "nodejs24.x"
   timeout          = 30
   memory_size      = 512
 

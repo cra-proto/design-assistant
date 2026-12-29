@@ -97,7 +97,7 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
   const path = normalizePath(loc);
   if (!path) throw new Error(`Not a Canada.ca URL: ${loc}`);
 
-  const res = await fetch(loc);
+  const res = await fetch(loc, { signal: AbortSignal.timeout(20_000) });
   const notFound = res.status === 404 || res.status === 410 || new URL(res.url).pathname.endsWith('/404.html');
   if (source === 'check') return check(path, res, notFound, referrerCount);
   if (notFound) {
@@ -115,7 +115,7 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
   const finalPath = normalizePath(res.url);
   const redirectTo = !notFound && res.redirected && finalPath !== path ? (finalPath ?? res.url) : undefined;
   if (!redirectTo && !res.ok) throw new Error(`${res.status} ${loc}`);
-  const pageRes = redirectTo ? await fetch(loc.replace(/\.html$/i, '/jcr:content.html')) : res;
+  const pageRes = redirectTo ? await fetch(loc.replace(/\.html$/i, '/jcr:content.html'), { signal: AbortSignal.timeout(20_000) }) : res;
   const $ = cheerio.load(pageRes.ok ? await pageRes.text() : ''); // empty when jcr:content isn't available!
   const noindex = /noindex/i.test($('meta[name="robots"]').attr('content') ?? '');
   const { h1, doubleH1 } = extractH1($);
