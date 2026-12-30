@@ -15,11 +15,13 @@ export const handler = async () => {
   // Distinct referring pages per CRA target
   const referrers = new Map<string, Set<string>>();
   const hasMainReferrer = new Set<string>();
+  const mainReferrerCounts = new Map<string, number>();
   const mainEdges = new Set<string>(); 
   for (const { fromPath, toPath, kindTo } of await scanAll({ TableName: LINKS, ProjectionExpression: 'fromPath, toPath, kindTo' })) {
     if ((kindTo as string).startsWith('main#')) {
       hasMainReferrer.add(toPath);
       mainEdges.add(`${fromPath}|${toPath}`);
+      mainReferrerCounts.set(toPath, (mainReferrerCounts.get(toPath) ?? 0) + 1);
     }
     if (!isCraPath(toPath) || isExcluded(toPath)) continue;
     if (!referrers.has(toPath)) referrers.set(toPath, new Set());
@@ -30,7 +32,7 @@ export const handler = async () => {
     (
       await scanAll({
         TableName: PAGES,
-        ProjectionExpression: '#p, #s, #src, lastChecked, referrerCount, orphanPk, parentPath, iaOrphanPk',
+        ProjectionExpression: '#p, #s, #src, lastChecked, referrerCount, orphanPk, parentPath, iaOrphanPk, mainReferrerCount',
         ExpressionAttributeNames: { '#p': 'path', '#s': 'status', '#src': 'source' },
       })
     ).map((p) => [p.path as string, p]),
@@ -92,13 +94,14 @@ export const handler = async () => {
   for (const page of pages.values()) {
     const parent = page.parentPath && page.parentPath !== page.path ? pages.get(page.parentPath) : undefined;
     const iaOrphan = page.status === 'published' && parent?.status === 'published' && hasMainReferrer.has(page.path) && !mainEdges.has(`${page.parentPath}|${page.path}`);
-    if (iaOrphan === !!page.iaOrphanPk) continue;
+    const count = mainReferrerCounts.get(page.path) ?? 0;
+     if (iaOrphan === !!page.iaOrphanPk && (!iaOrphan || page.mainReferrerCount === count)) continue;
     await db.send(
       new UpdateCommand({
         TableName: PAGES,
         Key: { pk: pagePk(page.path), path: page.path },
-        UpdateExpression: iaOrphan ? 'SET iaOrphanPk = :o' : 'REMOVE iaOrphanPk',
-        ...(iaOrphan && { ExpressionAttributeValues: { ':o': 'IA_ORPHAN' } }),
+        UpdateExpression: iaOrphan ? 'SET iaOrphanPk = :o, mainReferrerCount = :c' : 'REMOVE iaOrphanPk, mainReferrerCount',
+        ...(iaOrphan && { ExpressionAttributeValues: { ':o': 'IA_ORPHAN', ':c': count } }),
       }),
     );
     iaOrphansUpdated++;
