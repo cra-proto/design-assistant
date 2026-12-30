@@ -30,6 +30,7 @@ export interface PageItem {
   redirectTo?: string;
   lastChecked?: string;
   referrerCount?: number;
+  parentPath?: string;
 }
 
 export interface LinkTarget {
@@ -209,6 +210,11 @@ export class LinksService {
     return this.get('orphans', undefined, { cursor });
   }
 
+  /** Published pages whose breadcrumb parent doesn't link to them, by path */
+  getIaOrphans(cursor?: string): Promise<Paged<PageItem>> {
+    return this.get('iaOrphans', undefined, { cursor });
+  }
+
   /** One chunk of a link text search. Pass `nextCursor` back to continue the scan. */
   searchLinkText(q: string, match: TextMatch, cursor?: string): Promise<Paged<LinkTextHit>> {
     return this.get('linkText', undefined, { q, match, cursor });
@@ -246,6 +252,11 @@ export class LinksService {
   /** All remaining orphaned pages, from `cursor` onward (or from the start) */
   getAllOrphans(cursor?: string): Promise<PageItem[]> {
     return this.loadAll((next) => this.getOrphans(next), cursor);
+  }
+
+  /** All remaining IA orphaned pages, from `cursor` onward (or from the start) */
+  getAllIaOrphans(cursor?: string): Promise<PageItem[]> {
+    return this.loadAll((next) => this.getIaOrphans(next), cursor);
   }
 
   /** Every match, up to `max`. `truncated` is true when there were more. Slow: scans the whole links table. */

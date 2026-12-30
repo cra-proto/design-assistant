@@ -15,8 +15,12 @@ export const handler = async () => {
   // Distinct referring pages per CRA target
   const referrers = new Map<string, Set<string>>();
   const hasMainReferrer = new Set<string>();
+  const mainEdges = new Set<string>(); 
   for (const { fromPath, toPath, kindTo } of await scanAll({ TableName: LINKS, ProjectionExpression: 'fromPath, toPath, kindTo' })) {
-    if ((kindTo as string).startsWith('main#')) hasMainReferrer.add(toPath);
+    if ((kindTo as string).startsWith('main#')) {
+      hasMainReferrer.add(toPath);
+      mainEdges.add(`${fromPath}|${toPath}`);
+    }
     if (!isCraPath(toPath) || isExcluded(toPath)) continue;
     if (!referrers.has(toPath)) referrers.set(toPath, new Set());
     referrers.get(toPath)!.add(fromPath);
@@ -26,7 +30,7 @@ export const handler = async () => {
     (
       await scanAll({
         TableName: PAGES,
-        ProjectionExpression: '#p, #s, #src, lastChecked, referrerCount, orphanPk',
+        ProjectionExpression: '#p, #s, #src, lastChecked, referrerCount, orphanPk, parentPath, iaOrphanPk',
         ExpressionAttributeNames: { '#p': 'path', '#s': 'status', '#src': 'source' },
       })
     ).map((p) => [p.path as string, p]),
@@ -83,5 +87,22 @@ export const handler = async () => {
     orphansUpdated++;
   }
 
-  return { targets: referrers.size, newTargets: newTargets.length, rechecks: rechecks.length, queued: jobs.length, countsUpdated, orphansUpdated };
+  // Published pages whose breadcrumb parent doesn't link to them from <main> (true orphans are reported separately)
+  let iaOrphansUpdated = 0;
+  for (const page of pages.values()) {
+    const parent = page.parentPath && page.parentPath !== page.path ? pages.get(page.parentPath) : undefined;
+    const iaOrphan = page.status === 'published' && parent?.status === 'published' && hasMainReferrer.has(page.path) && !mainEdges.has(`${page.parentPath}|${page.path}`);
+    if (iaOrphan === !!page.iaOrphanPk) continue;
+    await db.send(
+      new UpdateCommand({
+        TableName: PAGES,
+        Key: { pk: pagePk(page.path), path: page.path },
+        UpdateExpression: iaOrphan ? 'SET iaOrphanPk = :o' : 'REMOVE iaOrphanPk',
+        ...(iaOrphan && { ExpressionAttributeValues: { ':o': 'IA_ORPHAN' } }),
+      }),
+    );
+    iaOrphansUpdated++;
+  }
+
+  return { targets: referrers.size, newTargets: newTargets.length, rechecks: rechecks.length, queued: jobs.length, countsUpdated, orphansUpdated, iaOrphansUpdated };
 };

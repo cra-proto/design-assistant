@@ -1,4 +1,4 @@
-import { PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { PutCommand, QueryCommand, UpdateCommand, GetCommand } from '@aws-sdk/lib-dynamodb';
 import type { SQSBatchItemFailure, SQSBatchResponse, SQSEvent } from 'aws-lambda';
 import * as cheerio from 'cheerio';
 import { batchWrite, CRAWL_VERSION, CrawlJob, db, langOf, LinkKind, LINKS, LinkTarget, normalizePath, outgoingEdges, outgoingKeys, PAGES, PageStatus, pagePk, parseLink } from './shared';
@@ -171,6 +171,16 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
     }),
   );
 
+  // IA orphans: the breadcrumb parent is published but doesn't link to this page from <main>
+  let iaOrphan = false;
+  if (parentPath && parentPath !== path && referred.Items?.length) {
+    const [parent, link] = await Promise.all([
+      db.send(new GetCommand({ TableName: PAGES, Key: { pk: pagePk(parentPath), path: parentPath }, ProjectionExpression: '#s', ExpressionAttributeNames: { '#s': 'status' } })),
+      db.send(new GetCommand({ TableName: LINKS, Key: { fromPath: parentPath, kindTo: `main#${path}` }, ProjectionExpression: 'fromPath' })),
+    ]);
+    iaOrphan = parent.Item?.status === 'published' && !link.Item;
+  }
+
   // Written last: if anything above fails, lastmod isn't stored and the next sync re-queues the page.
   // A full Put also drops unpublishedAt/unpublishedPk when a page reappears.
   const now = new Date().toISOString();
@@ -182,7 +192,7 @@ async function crawl({ loc, lastmod, source = 'sitemap', referrerCount }: CrawlJ
         status: redirectTo ? 'redirected' : 'published', source, noindex, crawlVersion: CRAWL_VERSION,
         ...(redirectTo
           ? { redirectTo, lastChecked: now, problemPk: 'PROBLEM', referrerCount: 0 }
-          : { orphanPk: referred.Items?.length ? undefined : 'ORPHAN' }),
+          : { orphanPk: referred.Items?.length ? undefined : 'ORPHAN', iaOrphanPk: iaOrphan ? 'IA_ORPHAN' : undefined  }),
       },
     }),
   );
