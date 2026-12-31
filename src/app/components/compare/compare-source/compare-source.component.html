@@ -17,7 +17,7 @@
     @if (sourceSelectedView() === SourceViewType.LineByLine || sourceSelectedView() === SourceViewType.SideBySide) {
       <div class="flex flex-row gap-2 align-items-center">
         @if (canUndo()) {
-          <p-button [label]="'compare.button.undo' | translate" (onClick)="undoChanges.emit()" icon="pi pi-refresh" outlined styleClass="secondary-outline" />
+          <p-button [label]="'common.undo' | translate" (onClick)="undoChanges.emit()" icon="pi pi-refresh" outlined styleClass="secondary-outline" />
         }
       </div>
     } @else {
@@ -31,7 +31,7 @@
           styleClass="secondary-outline"
         />
         @if (canUndo()) {
-          <p-button [label]="'compare.button.undo' | translate" (onClick)="undoChanges.emit()" icon="pi pi-refresh" outlined styleClass="secondary-outline" />
+          <p-button [label]="'common.undo' | translate" (onClick)="undoChanges.emit()" icon="pi pi-refresh" outlined styleClass="secondary-outline" />
         }
         <p-button
           [icon]="copying() ? 'pi pi-checkmark' : 'pi pi-clipboard'"

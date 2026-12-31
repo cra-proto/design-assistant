@@ -1,7 +1,9 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, effect, inject, OnInit } from '@angular/core';
 import { Title } from '@angular/platform-browser';
-import { ActivatedRoute, Router, RouterModule, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, NavigationEnd, Router, RouterModule, RouterOutlet } from '@angular/router';
+
+import { distinctUntilChanged, filter, map } from 'rxjs';
 
 import { PrimeNG } from 'primeng/config';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -60,6 +62,17 @@ export class AppComponent implements OnInit {
         });
       }
     });
+    // Track route visits
+    this.router.events
+      .pipe(
+        filter((e) => e instanceof NavigationEnd),
+        map((e) => e.urlAfterRedirects.split(/[?#]/)[0]),
+        distinctUntilChanged(),
+      )
+      .subscribe((route) => {
+        const active = this.projectStorageService.getActiveProject('session');
+        this.usageService.trackVisit(route, active?.key, this.settingsService.org() ?? 'DEFAULT', active?.storageType);
+      });
   }
 
   async ngOnInit(): Promise<void> {

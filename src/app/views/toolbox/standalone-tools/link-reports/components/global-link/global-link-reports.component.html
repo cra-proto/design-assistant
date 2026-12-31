@@ -1,0 +1,175 @@
+<div [class]="styleCardService.cardStyles()">
+  <h2 class="mt-0">{{ 'linkReports.global._title' | translate }}</h2>
+  <label class="mb-1 font-semibold block" for="globalReports">{{ 'linkReports.chooseReport' | translate }}</label>
+  <div id="globalReports" class="flex flex-row gap-3 my-1" role="radiogroup">
+    @for (report of reportTypes; track report['value']; let i = $index) {
+      <div class="field-radiobutton flex flex-row align-items-center gap-2 mt-2">
+        <p-radiobutton [inputId]="'globalReports_' + i" [ngModel]="selectedGlobalReport()" [value]="report['value']" (ngModelChange)="selectReport($event)" size="large" />
+        <label [class.text-red]="report['devOnly']" [for]="'globalReports_' + i" class="cursor-pointer font-semibold">{{ report.label | translate }}</label>
+      </div>
+    }
+  </div>
+  @if (selectedGlobalReport(); as report) {
+    <!-- Problem subreports-->
+    @if (report === 'problem') {
+      <label class="mb-1 font-semibold block" for="problemOptions">{{ 'linkReports.sitewide.problemsOptions' | translate }}</label>
+      <div id="problemOptions" class="flex flex-row gap-3 my-1" role="radiogroup">
+        @for (option of problemOptions; track option.value; let i = $index) {
+          <div class="field-radiobutton flex flex-row align-items-center gap-2 mt-2">
+            <p-radiobutton [inputId]="'problemMode_' + i" [ngModel]="problemMode()" [value]="option.value" (ngModelChange)="setProblemMode($event)" size="large" />
+            <label [for]="'problemMode_' + i" class="cursor-pointer font-semibold">{{ option.label }}</label>
+          </div>
+        }
+      </div>
+    }
+    <!-- Orphan subreports-->
+    @if (report === 'orphan') {
+      <label class="mb-1 font-semibold block" for="orphanOptions">{{ 'linkReports.sitewide.orphanOptions' | translate }}</label>
+      <div id="orphanOptions" class="flex flex-row gap-3 my-1" role="radiogroup">
+        @for (option of orphanOptions; track option.value; let i = $index) {
+          <div class="field-radiobutton flex flex-row align-items-center gap-2 mt-2">
+            <p-radiobutton [inputId]="'orphanMode_' + i" [ngModel]="orphanMode()" [value]="option.value" (ngModelChange)="setOrphanMode($event)" size="large" />
+            <label [for]="'orphanMode_' + i" class="cursor-pointer font-semibold">{{ option.label }}</label>
+          </div>
+        }
+      </div>
+    }
+    <!-- Link text subreports-->
+    @if (report === 'linkText') {
+      <label class="mb-1 font-semibold block" for="textOptions">{{ 'linkReports.sitewide.linkTextOptions' | translate }}</label>
+      <div id="textOptions" class="flex flex-row gap-3 my-1" role="radiogroup">
+        @for (option of linkTextOptions; track option.value; let i = $index) {
+          <div class="field-radiobutton flex flex-row align-items-center gap-2 mt-2">
+            <p-radiobutton [inputId]="'linkTextMode_' + i" [ngModel]="textMode()" [value]="option.value" (ngModelChange)="setTextMode($event)" size="large" />
+            <label [for]="'linkTextMode_' + i" class="cursor-pointer font-semibold">{{ option.label }}</label>
+          </div>
+        }
+      </div>
+      @if (textMode() === 'userQuery') {
+        <p-input-group class="my-3 w-limited">
+          <p-iftalabel class="flex-1">
+            <input
+              id="linkTextQuery"
+              [ngModel]="textQuery()"
+              (keydown.enter)="searchText()"
+              (ngModelChange)="textQuery.set($event)"
+              class="secondary-outline"
+              fluid
+              pInputText
+              type="text"
+              variant="outlined"
+            />
+            <label for="linkTextQuery">{{ 'linkReports.th.linkText' | translate }}</label>
+          </p-iftalabel>
+          <p-iftalabel class="w-12rem flex-shrink-0">
+            <p-select [ngModel]="textMatch()" [options]="matchOptions" (ngModelChange)="textMatch.set($event)" fluid inputId="linkTextMatch" optionLabel="label" optionValue="value" />
+            <label for="linkTextMatch">{{ 'common.match' | translate }}</label>
+          </p-iftalabel>
+          <p-inputgroup-addon class="flex-shrink-0">
+            <p-button
+              [disabled]="textQuery().trim().length < 3"
+              [label]="'common.search' | translate"
+              [loading]="loading()"
+              (onClick)="searchText()"
+              class="h-full white-space-nowrap"
+              icon="pi pi-search"
+            />
+          </p-inputgroup-addon>
+        </p-input-group>
+        @if (truncated()) {
+          <p-message icon="pi pi-exclamation-triangle" severity="warn">{{ 'linkReports.sitewide.linkText.truncated' | translate: { max: 10000 } }}</p-message>
+        }
+      }
+    }
+
+    @if (loading()) {
+      <i class="pi pi-spinner pi-spin text-2xl text-primary mt-4"></i>
+    } @else if (loadError()) {
+      <p-message icon="pi pi-times-circle" severity="error">{{ 'linkReports.global.loadError' | translate }}</p-message>
+    } @else if (rows()?.length) {
+      <div class="flex align-items-end gap-5 mb-3">
+        <div>
+          <h3 class="my-0">{{ config()?.header | translate }}</h3>
+          <p class="my-0">{{ config()?.description | translate: { count: rows()!.length } }}</p>
+        </div>
+        @if (report === 'linkText' && textMode() !== 'userQuery') {
+          <p-iftalabel class="block w-12rem">
+            <p-inputnumber
+              [max]="1000"
+              [min]="1"
+              [ngModel]="textLimit()"
+              (ngModelChange)="textLimit.set($event ?? 25)"
+              class="secondary-outline"
+              fluid
+              inputId="linkTextLimit"
+              mode="decimal"
+              showButtons
+              variant="outlined"
+            />
+            <label for="linkTextLimit">{{ 'common.numberToShow' | translate }}</label>
+          </p-iftalabel>
+        }
+      </div>
+      <p-table [columns]="config()?.columns ?? []" [value]="rows()!" class="w-limited" size="small" stripedRows>
+        <ng-template #header let-columns>
+          <tr>
+            @for (col of columns; track col.field) {
+              <th [class.border-left-1]="!$first" [class.text-center]="col.type === 'number' || col.type === 'date' || col.type === 'status'" class="white-space-nowrap" scope="col">
+                {{ col.header | translate }}
+              </th>
+            }
+          </tr>
+        </ng-template>
+        <ng-template #body let-columns="columns" let-row>
+          <tr>
+            @for (col of columns; track col.field) {
+              <td [class.border-left-1]="!$first" class="vertical-align-top">
+                @switch (col.type) {
+                  @case ('url') {
+                    <div class="break-all">
+                      @if (row[col.field]; as url) {
+                        <a [href]="generateUrl(url)" rel="noopener noreferrer" target="_blank">{{ url }}</a>
+                      } @else {
+                        <i class="pi pi-minus text-gray-400 text-2xl"></i>
+                      }
+                    </div>
+                  }
+                  @case ('number') {
+                    <div class="flex justify-content-center white-space-nowrap">
+                      @if (row[col.field] === -1) {
+                        <i class="pi pi-minus text-gray-400 text-2xl"></i>
+                      } @else {
+                        <span class="w-4rem text-right tabular-nums">
+                          {{ row[col.field] | number: '1.0-0' : projectCache.numberLocale() }}
+                        </span>
+                      }
+                    </div>
+                  }
+                  @case ('date') {
+                    <div class="flex justify-content-center white-space-nowrap">
+                      {{ row[col.field] | date: 'yyyy-MM-dd' }}
+                    </div>
+                  }
+                  @case ('status') {
+                    <div class="flex justify-content-center white-space-nowrap">
+                      {{ 'linkReports.status.' + row[col.field] | translate }}
+                    </div>
+                  }
+                  @default {
+                    @if (row[col.field]; as text) {
+                      {{ text }}
+                    } @else {
+                      <div class="flex justify-content-center"><i class="pi pi-minus text-gray-400 text-2xl"></i></div>
+                    }
+                  }
+                }
+              </td>
+            }
+          </tr>
+        </ng-template>
+      </p-table>
+    } @else if (config() && rows()) {
+      <p-message icon="pi pi-info-circle" severity="info">{{ 'linkReports.global.empty' | translate }}</p-message>
+    }
+  }
+</div>

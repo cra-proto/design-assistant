@@ -51,6 +51,14 @@ main.container {
   max-width: calc(100vw - var(--mobile-nav-width) - 3rem);
 }
 
+.break-anywhere {
+  overflow-wrap: anywhere;
+}
+
+.break-all {
+  word-break: break-all;
+}
+
 .surface-ground {
   background-color: var(--surface-ground) !important;
 }

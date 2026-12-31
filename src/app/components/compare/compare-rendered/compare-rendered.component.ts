@@ -266,7 +266,7 @@ export class CompareRenderedComponent implements AfterViewInit, OnDestroy {
       separator: true,
     },
     {
-      label: this.translate.instant('compare.button.undo'),
+      label: this.translate.instant('common.undo'),
       icon: 'pi pi-refresh',
       command: () => {
         this.undoChanges.emit();
@@ -290,7 +290,7 @@ export class CompareRenderedComponent implements AfterViewInit, OnDestroy {
       separator: true,
     },
     {
-      label: this.translate.instant('compare.button.undo'),
+      label: this.translate.instant('common.undo'),
       icon: 'pi pi-refresh',
       command: () => {
         this.undoChanges.emit();

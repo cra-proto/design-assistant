@@ -126,7 +126,7 @@ export async function getPairs(paths: string[]): Promise<Map<string, PairInfo>> 
   return new Map(unique.map((path) => [path, { path, oppPath: (found.get(path)?.pairPath as string | undefined) ?? null, indexed: found.has(path) }]));
 }
 
-const toPageItem = ({ pairPath, unpublishedPk, problemPk, orphanPk, ...rest }: Record<string, any>) => ({ ...rest, oppPath: pairPath });
+const toPageItem = ({ pairPath, unpublishedPk, problemPk, orphanPk, iaOrphanPk, ...rest }: Record<string, any>) => ({ ...rest, oppPath: pairPath });
 
 const toPageItems = (page: Paged<Record<string, any>>) => ({ ...page, items: page.items.map(toPageItem) });
 
@@ -179,6 +179,21 @@ export async function getOrphans(cursor?: string) {
       FilterExpression: '#s = :pub', // unpublished pages keep the flag until the next check
       ExpressionAttributeNames: { '#s': 'status' },
       ExpressionAttributeValues: { ':g': 'ORPHAN', ':pub': 'published' },
+    },
+    cursor,
+  ));
+}
+
+/** Published pages whose breadcrumb parent doesn't link to them from <main>, by path. Uses the sparse `iaOrphans` GSI. */
+export async function getIaOrphans(cursor?: string) {
+  return toPageItems(await queryPage(
+    {
+      TableName: PAGES,
+      IndexName: 'iaOrphans',
+      KeyConditionExpression: 'iaOrphanPk = :g',
+      FilterExpression: '#s = :pub', // unpublished pages keep the flag until the next check
+      ExpressionAttributeNames: { '#s': 'status' },
+      ExpressionAttributeValues: { ':g': 'IA_ORPHAN', ':pub': 'published' },
     },
     cursor,
   ));
@@ -447,6 +462,7 @@ export async function getPageTasks(path: string): Promise<PageTask[]> {
 * GET ?lookup=unpublished
 * GET ?lookup=problems
 * GET ?lookup=orphans
+* GET ?lookup=iaOrphans
 * GET ?lookup=linkText&q=click%20here&match=contains|startsWith|endsWith|exact
 * GET ?lookup=linkTextCounts
 * POST {"paths": [...]} (up to MAX_BATCH) -> counts for each path
@@ -456,7 +472,7 @@ export async function getPageTasks(path: string): Promise<PageTask[]> {
 * POST {"lookup": "pageTasks", "paths": [...]} -> tasks for each path
 ******************************************************************/
 
-const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'problems', 'orphans', 'linkText', 'linkTextCounts', 'tasks', 'taskPages', 'pageTasks'] as const;
+const LOOKUPS = ['pair', 'children', 'referrers', 'outgoing', 'counts', 'unpublished', 'problems', 'orphans', 'iaOrphans', 'linkText', 'linkTextCounts', 'tasks', 'taskPages', 'pageTasks'] as const;
 type Lookup = (typeof LOOKUPS)[number];
 const MAX_BATCH = 100;
 
@@ -533,6 +549,7 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGateway
     if (type === 'unpublished') return json(200, await getUnpublished(cursor));
     if (type === 'problems') return json(200, await getProblems(cursor));
     if (type === 'orphans') return json(200, await getOrphans(cursor));
+    if (type === 'iaOrphans') return json(200, await getIaOrphans(cursor));
     if (type === 'linkText') {
       const text = (q ?? '').trim();
       if (text.length < 3 || text.length > MAX_TEXT_QUERY) return json(400, { error: `q must be 3-${MAX_TEXT_QUERY} characters` });

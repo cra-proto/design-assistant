@@ -2,7 +2,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { TranslateService } from '@ngx-translate/core';
 
-import { LinkTextProblem } from '../link-reports.component';
+import { LinkTextProblem } from '../components/single-link/single-link-reports.component';
 
 export interface CsvColumn {
   header: string; // translation key!

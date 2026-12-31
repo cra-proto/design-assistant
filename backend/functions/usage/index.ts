@@ -15,6 +15,44 @@ function getCorsHeaders(): Record<string, string> {
     return { 'Content-Type': 'application/json' };
 }
 
+// Track route visits
+async function trackVisit(body: any): Promise<APIGatewayProxyResult> {
+    const corsHeaders = getCorsHeaders();
+    const { sessionId, userId, route, projectId, orgId, storageType } = body;
+
+    if (!sessionId || !route) {
+        return {
+            statusCode: 400,
+            headers: corsHeaders,
+            body: JSON.stringify({ error: 'sessionId and route are required' })
+        };
+    }
+
+    const timestamp = new Date().toISOString();
+
+    await docClient.send(new PutCommand({
+        TableName: USAGE_TABLE,
+        Item: {
+            pk: `visit#${sessionId}`,
+            sk: timestamp,
+            feature: 'visit',            
+            sessionId,
+            userId: userId ?? 'anonymous',
+            route,
+            projectId,
+            orgId: orgId ?? 'DEFAULT',
+            storageType,
+            lastUpdated: timestamp
+        }
+    }));
+
+    return {
+        statusCode: 200,
+        headers: corsHeaders,
+        body: JSON.stringify({ message: 'Visit tracked successfully' })
+    };
+}
+
 // Get or create a prompt version from its config
 async function getOrCreatePromptVersion(promptConfig: object): Promise<number> {
     const promptHash = crypto
@@ -204,14 +242,29 @@ async function trackExport(body: any): Promise<APIGatewayProxyResult> {
     };
 }
 
-async function getUsageStats(): Promise<APIGatewayProxyResult> {
+// Scan all pages of the usage table
+async function scanUsageTable(filter: object = {}, from?: string, to?: string): Promise<any[]> {
+    const items: any[] = [];
+    let lastKey: Record<string, any> | undefined;
+    do {
+        const result = await docClient.send(new ScanCommand({
+            TableName: USAGE_TABLE,
+            ...filter,
+            ExclusiveStartKey: lastKey
+        }));
+        items.push(...(result.Items ?? []));
+        lastKey = result.LastEvaluatedKey;
+    } while (lastKey);
+    return items.filter(i => {
+        const created = i.sk.split('#').pop();
+        return (!from || created >= from) && (!to || created < to);
+    });
+}
+
+async function getUsageStats(from?: string, to?: string): Promise<APIGatewayProxyResult> {
     const corsHeaders = getCorsHeaders();
 
-    const result = await docClient.send(new ScanCommand({
-        TableName: USAGE_TABLE
-    }));
-
-    const items = result.Items ?? [];
+    const items = await scanUsageTable({}, from, to);
 
     // Users
     const uniqueUsersTotal = new Set(items.map(i => i.userId)).size;
@@ -219,9 +272,9 @@ async function getUsageStats(): Promise<APIGatewayProxyResult> {
     const uniqueUsersAnonymous = new Set(items.filter(i => i.userId?.startsWith('user_')).map(i => i.userId)).size;
 
     // Projects
-    const uniqueProjects = new Set(items.filter(i => i.pk?.includes('#')).map(i => i.pk?.split('#')[1])).size;
-    const localProjects = new Set(items.filter(i => i.storageType === 'local').map(i => i.pk?.split('#')[1])).size;
-    const cloudProjects = new Set(items.filter(i => i.storageType === 'cloud').map(i => i.pk?.split('#')[1])).size;
+    const uniqueProjects = new Set(items.filter(i => i.projectId).map(i => i.projectId)).size;
+    const localProjects = new Set(items.filter(i => i.projectId && i.storageType === 'local').map(i => i.projectId)).size;
+    const cloudProjects = new Set(items.filter(i => i.projectId && i.storageType === 'cloud').map(i => i.projectId)).size;
 
     // URLs with AI assisted edits
     const uniqueUrls = new Set(items.filter(i => i.pageUrl).map(i => i.pageUrl)).size;
@@ -291,19 +344,18 @@ async function getUsageStats(): Promise<APIGatewayProxyResult> {
     };
 }
 
-async function getFeatureItems(feature: string): Promise<APIGatewayProxyResult> {
+async function getFeatureItems(feature: string, from?: string, to?: string): Promise<APIGatewayProxyResult> {
     const corsHeaders = getCorsHeaders();
 
-    const result = await docClient.send(new ScanCommand({
-        TableName: USAGE_TABLE,
+    const items = await scanUsageTable({
         FilterExpression: 'feature = :feature',
         ExpressionAttributeValues: { ':feature': feature }
-    }));
+    }, from, to);
 
     return {
         statusCode: 200,
         headers: corsHeaders,
-        body: JSON.stringify({ items: result.Items ?? [] })
+        body: JSON.stringify({ items: items ?? [] })
     };
 }
 
@@ -320,13 +372,10 @@ async function updateUserId(body: any): Promise<APIGatewayProxyResult> {
     }
 
     // Scan for all records with tempUserId
-    const result = await docClient.send(new ScanCommand({
-        TableName: USAGE_TABLE,
+    const items = await scanUsageTable({
         FilterExpression: 'userId = :tempUserId',
         ExpressionAttributeValues: { ':tempUserId': tempUserId }
-    }));
-
-    const items = result.Items ?? [];
+    });
 
     if (items.length === 0) {
         return {
@@ -367,13 +416,10 @@ async function deleteUserRecords(body: any): Promise<APIGatewayProxyResult> {
     }
 
     // Scan for all records belonging to this user
-    const result = await docClient.send(new ScanCommand({
-        TableName: USAGE_TABLE,
+    const items = await scanUsageTable({
         FilterExpression: 'userId = :userId',
         ExpressionAttributeValues: { ':userId': userId }
-    }));
-
-    const items = result.Items ?? [];
+    });
 
     if (items.length === 0) {
         return {
@@ -407,10 +453,12 @@ export const handler = async (event: any): Promise<APIGatewayProxyResult> => {
 
     if (httpMethod === 'GET') {
         const feature = event.queryStringParameters?.feature;
+        const from = event.queryStringParameters?.from;
+        const to = event.queryStringParameters?.to;
         if (feature) {
-            return getFeatureItems(feature);
+            return getFeatureItems(feature, from, to);
         }
-        return getUsageStats();
+        return getUsageStats(from, to);
     }
 
     if (httpMethod !== 'POST') {
@@ -427,13 +475,15 @@ export const handler = async (event: any): Promise<APIGatewayProxyResult> => {
 
         switch (feature) {
             case 'update-user':
-                return updateUserId(body);
+                return await updateUserId(body);
             case 'delete-user':
-                return deleteUserRecords(body);
+                return await deleteUserRecords(body);
+            case 'visit':
+                return await trackVisit(body);
             case 'metadata':
-                return trackMetadata(body);
+                return await trackMetadata(body);
             case 'export':
-                return trackExport(body);
+                return await trackExport(body);
             default:
                 return {
                     statusCode: 400,

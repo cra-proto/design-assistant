@@ -147,6 +147,17 @@ resource "aws_dynamodb_table" "pages" {
     projection_type = "ALL"
   }
 
+  attribute {
+    name = "iaOrphanPk"
+    type = "S"
+  }
+  global_secondary_index {
+    name            = "iaOrphans"
+    hash_key        = "iaOrphanPk"
+    range_key       = "path"
+    projection_type = "ALL"
+  }
+
   # Keeps the unpublishedAt history, which can't be rebuilt by recrawling
   point_in_time_recovery {
     enabled = true

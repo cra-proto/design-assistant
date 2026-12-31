@@ -64,12 +64,60 @@ export interface UsageRecord {
   lastUpdated: string;
 }
 
+export interface VisitRecord {
+  sk: string;
+  sessionId: string;
+  userId: string;
+  route: string;
+}
+
+export interface RouteStats {
+  route: string;
+  visits: number;
+  sessions: number;
+  users: number;
+  reach: number; // 0 to 1
+  sessionsPerUser: number;
+  visitsPerSession: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class UsageService {
   private http = inject(HttpClient);
   private settingsService = inject(UserSettingsService);
 
   private readonly apiUrl = environment.usageFunctionUrl;
+  private readonly sessionId = this.getSessionId();
+
+  /** One session per browser tab, kept on refresh */
+  private getSessionId(): string {
+    let id = sessionStorage.getItem('usageSessionId');
+    if (!id) {
+      id = crypto.randomUUID();
+      sessionStorage.setItem('usageSessionId', id);
+    }
+    return id;
+  }
+
+  /** Track route visits */
+  async trackVisit(route: string, projectId?: string, orgId?: string, storageType?: string): Promise<void> {
+    if (!environment.production) return;
+    try {
+      await firstValueFrom(
+        this.http.post(this.apiUrl, {
+          feature: 'visit',
+          projectId,
+          orgId,
+          storageType,
+          sessionId: this.sessionId,
+          userId: this.settingsService.userId(),
+          route,
+        }),
+      );
+    } catch (error) {
+      console.warn('Visit tracking failed silently:', error);
+    }
+  }
 
   /** Track acceptance of generated metadata */
   async trackMetadata(
@@ -144,14 +192,30 @@ export class UsageService {
   }
 
   /** Get global stats */
-  async loadGlobal(): Promise<UsageStats> {
-    return await firstValueFrom(this.http.get<UsageStats>(this.apiUrl));
+  async loadGlobal(from = '', to = ''): Promise<UsageStats> {
+    return await firstValueFrom(this.http.get<UsageStats>(`${this.apiUrl}?from=${from}&to=${to}`));
   }
 
   /** Get feature stats */
-  async loadFeature(feature: string): Promise<UsageRecord[]> {
-    const result = await firstValueFrom(this.http.get<{ items: UsageRecord[] }>(`${this.apiUrl}?feature=${feature}`));
+  async loadFeature(feature: string, from = '', to = ''): Promise<UsageRecord[]> {
+    const result = await firstValueFrom(this.http.get<{ items: UsageRecord[] }>(`${this.apiUrl}?feature=${feature}&from=${from}&to=${to}`));
     return result.items;
+  }
+
+  /** Get visit stats per route */
+  async loadVisitStats(from = '', to = ''): Promise<RouteStats[]> {
+    const result = await firstValueFrom(this.http.get<{ items: VisitRecord[] }>(`${this.apiUrl}?feature=visit&from=${from}&to=${to}`));
+    const totalUsers = new Set(result.items.map((i) => i.userId)).size;
+    const routes = [...new Set(result.items.map((i) => i.route))];
+
+    return routes
+      .map((route) => {
+        const visits = result.items.filter((i) => i.route === route);
+        const sessions = new Set(visits.map((i) => i.sessionId)).size;
+        const users = new Set(visits.map((i) => i.userId)).size;
+        return { route, visits: visits.length, sessions, users, reach: users / totalUsers, sessionsPerUser: sessions / users, visitsPerSession: visits.length / sessions };
+      })
+      .sort((a, b) => b.users - a.users);
   }
 
   /** Update temporary userID's with GitHub userID's when user logs in */
