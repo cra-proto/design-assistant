@@ -31,6 +31,7 @@ export interface PageItem {
   lastChecked?: string;
   referrerCount?: number;
   parentPath?: string;
+  mainReferrerCount?: number;
 }
 
 export interface LinkTarget {
