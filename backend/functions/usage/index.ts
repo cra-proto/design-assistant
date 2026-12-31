@@ -243,7 +243,7 @@ async function trackExport(body: any): Promise<APIGatewayProxyResult> {
 }
 
 // Scan all pages of the usage table
-async function scanUsageTable(filter: object = {}): Promise<any[]> {
+async function scanUsageTable(filter: object = {}, from?: string, to?: string): Promise<any[]> {
     const items: any[] = [];
     let lastKey: Record<string, any> | undefined;
     do {
@@ -255,13 +255,16 @@ async function scanUsageTable(filter: object = {}): Promise<any[]> {
         items.push(...(result.Items ?? []));
         lastKey = result.LastEvaluatedKey;
     } while (lastKey);
-    return items;
+    return items.filter(i => {
+        const created = i.sk.split('#').pop();
+        return (!from || created >= from) && (!to || created < to);
+    });
 }
 
-async function getUsageStats(): Promise<APIGatewayProxyResult> {
+async function getUsageStats(from?: string, to?: string): Promise<APIGatewayProxyResult> {
     const corsHeaders = getCorsHeaders();
 
-    const items = await scanUsageTable();
+    const items = await scanUsageTable({}, from, to);
 
     // Users
     const uniqueUsersTotal = new Set(items.map(i => i.userId)).size;
@@ -341,13 +344,13 @@ async function getUsageStats(): Promise<APIGatewayProxyResult> {
     };
 }
 
-async function getFeatureItems(feature: string): Promise<APIGatewayProxyResult> {
+async function getFeatureItems(feature: string, from?: string, to?: string): Promise<APIGatewayProxyResult> {
     const corsHeaders = getCorsHeaders();
 
     const items = await scanUsageTable({
-    FilterExpression: 'feature = :feature',
-    ExpressionAttributeValues: { ':feature': feature }
-    });
+        FilterExpression: 'feature = :feature',
+        ExpressionAttributeValues: { ':feature': feature }
+    }, from, to);
 
     return {
         statusCode: 200,
@@ -450,10 +453,12 @@ export const handler = async (event: any): Promise<APIGatewayProxyResult> => {
 
     if (httpMethod === 'GET') {
         const feature = event.queryStringParameters?.feature;
+        const from = event.queryStringParameters?.from;
+        const to = event.queryStringParameters?.to;
         if (feature) {
-            return getFeatureItems(feature);
+            return getFeatureItems(feature, from, to);
         }
-        return getUsageStats();
+        return getUsageStats(from, to);
     }
 
     if (httpMethod !== 'POST') {
